@@ -242,6 +242,8 @@ print_hwtype:
 		and  #larchf_type
 		cmp  #larch_c64
 		beq  hwc64
+		cmp  #larch_x16
+		beq  hwx16
 		cmp  #larch_c128
 		bne  name_unknown
 
@@ -250,6 +252,11 @@ print_hwtype:
 		jsr  lkf_strout
 		nop
 		jmp  +
+
+hwx16:	bit  txt_machtypex16
+		jsr  lkf_strout
+		nop
+		rts
 
 hwc64:	bit  txt_machtype64
 		jsr  lkf_strout
@@ -319,6 +326,8 @@ txt_osversion:
 
 txt_machtype64:
 		.text "C64",0
+txt_machtypex16:
+		.text "X16",0
 txt_machtype128:
 		.text "C128",0
 txt_machtypepal:

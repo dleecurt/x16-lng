@@ -48,7 +48,7 @@ start:
 		jsr  lkf_ide64_swap_bytes
 #endif
 
-#ifndef C128
+#if !C128 & !X16
 		;; Idea from Nicolas Welte who answered a question of
 		;;  Richard Atkinson on cbm-hackers@dot.tcm.hut.fi
 		;;  detect 8500 CPU by writing 1 to bit 6,7 of CPU I/O port
@@ -82,6 +82,20 @@ start:
 		bne  -
 
 		;; set pointer to new interrupt routine
+#ifdef X16
+		ldx  #<lkf_irq_handler
+		ldy  #>lkf_irq_handler
+		stx  KERNAL_CINV
+		sty  KERNAL_CINV+1
+		ldx  #<lkf_brk_handler
+		ldy  #>lkf_brk_handler
+		stx  KERNAL_CBINV
+		sty  KERNAL_CBINV+1
+		ldx  #<lkf_nmi_handler
+		ldy  #>lkf_nmi_handler
+		stx  KERNAL_NMINV
+		sty  KERNAL_NMINV+1
+#else
 		ldx  #<lkf_irq_handler
 		ldy  #>lkf_irq_handler
 		stx  $fffe
@@ -94,6 +108,7 @@ start:
 		ldy  #>lkf_panic		; never called, because ROM will be there
 		stx  $fffc
 		sty  $fffd
+#endif
 
 		;; first init process table
 		lda  #0
@@ -185,9 +200,13 @@ start:
 		sta  tmpzp+4
 		jsr  lkf__raw_alloc		; allocate kernel code area
 		jsr  lkf_locktsw		; raw_alloc does unlocktsw!
-		lda  #$c0
+		lda  #>lk_data1
 		sta  tmpzp+3
+#ifdef X16
+		lda  #4					; (lk_data1 and lk_data2)
+#else
 		lda  #2
+#endif
 		sta  tmpzp
 		jsr  lkf__raw_alloc		; allocate kernel data area
 
@@ -333,7 +352,7 @@ noide64_txt:	.text "Kernel panic: IDE64 not detected",$0a
 	+
 #endif
 
-#ifndef C128
+#if !C128 & !X16
 		;; read back bit 6,7 of CPU port (try to detect HMOS CPU)
 		;; (C128 in C64 mode ?)
 		lda  1
@@ -379,6 +398,9 @@ welcome_txt:
 #ifdef ANTIC_CONSOLE
 		.text "  - ANTIC/GTIA console",$0a
 #endif
+#ifdef VERA_CONSOLE
+		.text "  - VERA console",$0a
+#endif
 #ifdef MULTIPLE_CONSOLES
 		.text "  - multiple consoles",$0a
 #endif
@@ -412,6 +434,10 @@ txt_c128:
 		.text "Commodore 128",0
 txt_atari:
 		.text "Atari",0
+#ifdef X16
+txt_x16:
+		.text "Commander X16",$0a,0
+#endif
 txt_pal:
 		.text " (PAL)",0
 txt_ntsc:
@@ -430,6 +456,10 @@ print_machine_type:
 		beq  ++
 		cmp  #larch_atari
 		beq  +++
+#ifdef X16
+		ldy  #txt_x16-txt_c64
+		jmp  mout				; (no PAL/NTSC versions)
+#endif
 		bne  ++++
 	+	ldy  #txt_c64-txt_c64
 		SKIP_WORD
@@ -517,6 +547,9 @@ add_task_simple:
 #endif
 #ifdef ANTIC_CONSOLE
 # include "opt/antic_console_init.s"
+#endif
+#ifdef VERA_CONSOLE
+# include "opt/vera_console_init.s"
 #endif
 
 #ifdef PCAT_KEYB

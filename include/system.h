@@ -2,6 +2,9 @@
 #ifndef _SYSTEM_H
 #define _SYSTEM_H
 
+;// needed to find out, where the kernel keeps its data
+#include <config.h>
+
 ;// LNG-magic and version
 #define LNG_MAGIC   $fffe
 #define LNG_VERSION $0016   ;// in decimal => 0, 22
@@ -88,10 +91,19 @@
 #define tsp_swap    $80       ;// room for up to 128 bytes stack
 ;// ---------------------------------------------------------------------------
 
+#ifdef X16
+;// the Commander X16 has ROM at $c000-$ffff
+# define lk_data1     $0400    ;// 2 pages
+# define lk_data2     $0600    ;// 1 page (+1 for the zeropage of the KERNAL)
+#else
+# define lk_data1     $c000
+# define lk_data2     $ff00
+#endif
+
 ;// system memory data - separate for each 64K of memory
 ;// (memory bank dependent)
-#define lk_memnxt    $c000    ;// 256 bytes - 1 byte for each internal page
-#define lk_memown    $c100    ;// 256 bytes - 1 byte for each internal page
+#define lk_memnxt    lk_data1+$000    ;// 256 bytes - 1 byte for each internal page
+#define lk_memown    lk_data1+$100    ;// 256 bytes - 1 byte for each internal page
 #  define memown_smb      $20 ;// page used for SMB structures
 #  define memown_cache    $21 ;// page used for exec-code cache (unused)
 #  define memown_sys      $22 ;// page used for system code/data
@@ -99,26 +111,26 @@
 #  define memown_scr      $24 ;// memory mapped video RAM
 #  define memown_netbuf   $25 ;// page used for network buffers
 #  define memown_none     $ff ;// unused page
-#define lk_memmap    $ff85    ;// 32 bytes - 1 bit for each internal page
+#define lk_memmap    lk_data2+$85    ;// 32 bytes - 1 bit for each internal page
 
 ;// per task system data (not in tsp for faster access)
 ;// each arrays of 32 (index is internal task ID)
-#define lk_tstatus   $ff05    ;// status of task
+#define lk_tstatus   lk_data2+$05    ;// status of task
 #  define tstatus_szu     $80 ;// if task uses the syszp zeropage
 #  define tstatus_susp    $40 ;// if task is not getting CPU
 #  define tstatus_nonmi   $20 ;// if task has disabled NMI
 #  define tstatus_nosig   $10 ;// no signals / no kill (birth/death)
 #  define tstatus_pri     $07 ;// priority (value is 1..7, not 0!)
-#define lk_tnextt    $ff25    ;// number of next task to switch to
-#define lk_tslice    $ff45    ;// length of time slice
-#define lk_ttsp      $ff65    ;// hi-byte of tasks TSP
+#define lk_tnextt    lk_data2+$25    ;// number of next task to switch to
+#define lk_tslice    lk_data2+$45    ;// length of time slice
+#define lk_ttsp      lk_data2+$65    ;// hi-byte of tasks TSP
 
 ;// SMB related
-#define lk_smbmap    $ffa5    ;// 32 bytes, bitmap of unused SMB-IDs
-#define lk_smbpage   $ffc5    ;// 32 bytes, base address of SMB-pages (hi byte)
+#define lk_smbmap    lk_data2+$a5    ;// 32 bytes, bitmap of unused SMB-IDs
+#define lk_smbpage   lk_data2+$c5    ;// 32 bytes, base address of SMB-pages (hi byte)
                               ;// (byte 0 not used)
 ;// semaphores
-#define lk_semmap    $ffe5    ;// 5 bytes (enough for 40 semaphores)
+#define lk_semmap    lk_data2+$e5    ;// 5 bytes (enough for 40 semaphores)
 #  define lsem_irq1       0   ;// byte 0, bit 0
 #  define lsem_irq2       1   ;// byte 0, bit 1
 #  define lsem_irq3       2   ;// byte 0, bit 2
@@ -129,23 +141,29 @@
 #  define lsem_o65        6   ;// byte 0, bit 6  (o65 relocator and its special variables)
 
 ;// other stuff
-#define lk_nmidiscnt $ffea    ;// counts number of "nonmi" tasks
-#define lk_taskcnt   $ffeb    ;// counts number of tasks (16 bit)
-#define lk_modroot   $ffed    ;// root of linked list of modules (16bit)
-#define lk_consmax   $ffef    ;// absolute number of consoles
-#define lk_archtype  $fff0    ;// machine architecture
+#define lk_nmidiscnt lk_data2+$ea    ;// counts number of "nonmi" tasks
+#define lk_taskcnt   lk_data2+$eb    ;// counts number of tasks (16 bit)
+#define lk_modroot   lk_data2+$ed    ;// root of linked list of modules (16bit)
+#define lk_consmax   lk_data2+$ef    ;// absolute number of consoles
+#define lk_archtype  lk_data2+$f0    ;// machine architecture
 #  define larchf_type     %00000011 ;// type of machine
 #   define larch_c64       0
 #   define larch_c128      1
 #   define larch_atari     2
+#   define larch_x16       3
 #  define larchf_8500     %00010000 ;// flag for 85xx (not 65xx) CPU
 #  define larchf_pal      %00100000 ;// flag for PAL (not NTSC) video hardware
 #  define larchf_reu      %01000000 ;// flag for available REU hardware
 #  define larchf_scpu     %10000000 ;// flag for available SCPU hardware
 
 ;// this is not implemented, hence nonused
-#define lk_timedive  $c2c0    ;// exponent of time dic
-#define lk_timedivm  $c2e0    ;// mantisse of timediv
+#ifdef X16
+# define lk_timedive lk_data2+$f1
+# define lk_timedivm lk_data2+$f2
+#else
+# define lk_timedive $c2c0    ;// exponent of time dic
+# define lk_timedivm $c2e0    ;// mantisse of timediv
+#endif
 
 ;// ---------------------------------------------------------------------------
 ;// general assembler macros (could move into a seperate file)

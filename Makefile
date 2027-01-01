@@ -10,13 +10,14 @@ COMPFLAGS=
 #
 # MACHINE=c64 to create Commodore64 version (binaries in bin64)
 # MACHINE=c128 for Commodore128 version (binaries in bin128)
+# MACHINE=x16 for Commander X16 version (kernel only, work in progress)
 # MACHINE=atari for Atari 65XE/800/130 version (no binaries right now)
 
 MACHINE ?=c64
 
 # Modules to include in package (created with "make package")
 
-ifeq ($(MACHINE),atari)
+ifneq ($(filter $(MACHINE),atari x16),)
 MODULES=
 else
 MODULES=sswiftlink sfifo64 rs232std swiftlink fifo64
@@ -49,7 +50,7 @@ IAPPS=connd ftp tcpipstat tcpip ppp loop slip httpd telnet popclient
 
 .PHONY : all apps kernel libstd help package clean distclean devel
 
-export PATH+=:$(PWD)/devel_utils/:$(PWD)/devel_utils/atari:.
+export PATH:=$(PWD)/devel_utils:$(PWD)/devel_utils/atari:$(PWD)/devel_utils/x16:$(PATH):.
 export LUPO_INCLUDEPATH=:$(PWD)/kernel:$(PWD)/include
 export LNG_LIBRARIES=$(PWD)/lib/libstd.a
 export COMPFLAGS
@@ -57,11 +58,13 @@ export MACHINE
 
 ifeq "$(MACHINE)" "atari"
     BINDIR=binatari
+else ifeq "$(MACHINE)" "x16"
+    BINDIR=binx16
 else
     BINDIR=$(patsubst c%,bin%,$(MACHINE))
 endif
 
-ifeq "$(MACHINE)" "atari"
+ifneq "$(filter $(MACHINE),atari x16)" ""
 all : kernel
 else
 all : kernel libstd apps help
@@ -87,6 +90,7 @@ devel :
 	$(MAKE) -C devel_utils
 	$(MAKE) -C devel_utils/atari
 	$(MAKE) -C devel_utils/apple
+	$(MAKE) -C devel_utils/x16
 
 binaries: all
 	-mkdir -p $(BINDIR)
@@ -111,6 +115,10 @@ ataripackage: binaries
 
 ataridisc: binaries
 	makeatr lng-$(MACHINE).atr $(BINDIR)/atari.bin
+
+x16package: binaries
+	-mkdir -p pkg
+	mkx16prg $(BINDIR)/boot.x16 $(BINDIR)/lunix.x16 pkg/lunix-x16.prg
 
 cbmdisc: binaries
 	echo creating LUnix disc image for $(MACHINE)
@@ -145,6 +153,8 @@ cbmdisc: binaries
 ifeq "$(MACHINE)" "atari"
 disc:	ataridisc
 package: ataripackage
+else ifeq "$(MACHINE)" "x16"
+package: x16package
 else
 disc:	cbmdisc
 package: cbmpackage
@@ -162,10 +172,11 @@ distclean : clean
 	$(MAKE) -C devel_utils clean
 	$(MAKE) -C devel_utils/atari clean
 	$(MAKE) -C devel_utils/apple clean
-	-cd kernel ; rm -f boot.c* lunix.c* globals.txt
+	$(MAKE) -C devel_utils/x16 clean
+	-cd kernel ; rm -f boot.c* lunix.c* boot.x16 lunix.x16 globals.txt
 	-cd bin64 ; rm -f $(MODULES) boot.* lunix.* lng.c64
 	-cd bin128 ;  rm -f $(MODULES) boot.* lunix.* lng.c128
 	-cd include ; rm -f jumptab.h jumptab.ca65.h ksym.h zp.h
-	-rm -rf pkg binatari
+	-rm -rf pkg binatari binx16
 	find . -name "*~" -exec rm -v \{\} \;
 	find . -name "#*" -exec rm -v \{\} \;

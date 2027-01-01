@@ -1,0 +1,62 @@
+LNG for the Commander X16
+=========================
+
+Status: the kernel boots, 6 consoles (80x60) and the keyboard work.
+There is no disc access yet, so no applications can be loaded.
+
+Building and running
+--------------------
+
+  make MACHINE=x16 package
+
+creates pkg/lunix-x16.prg, which is started from BASIC like any other
+program:
+
+  x16emu -prg pkg/lunix-x16.prg -run
+
+(use "make distclean" before changing to another MACHINE)
+
+Keys
+----
+
+  F1-F6   go to console 1-6
+  F7/F8   previous/next console
+
+Memory map
+----------
+
+  $0000-$0001  RAM bank / ROM bank
+  $0002-$007f  kernel zeropage
+  $0080-$00bf  zeropage of the tasks (and, swapped, of the KERNAL)
+  $0200-$03ff  variables, vectors and RAM code of the KERNAL
+  $0400-$06ff  LNG kernel data (at $c000 and $ff00 on other machines)
+  $0780-$07ff  buffers to swap the zeropage of the KERNAL
+  $0800-$9eff  kernel code (from $2000) and dynamic memory
+  $a000-$bfff  dynamic memory (always RAM bank 1)
+
+Because the kernel data is at a different place, applications and modules
+that access lk_... variables outside of the zeropage must be compiled for
+the X16. Others run on all machines.
+
+The X16 KERNAL
+--------------
+
+LNG doesn't replace the KERNAL ROM. Interrupts arrive through the vectors
+at $0314 (see irqentry.s). The KERNAL uses $80-$a8 in the zeropage, which
+belongs to the tasks in LNG, so these bytes must be swapped around every
+KERNAL call (see keyboard.s for an example, it calls the KERNAL's IRQ handler
+64 times per second to get the keys).
+
+Timers
+------
+
+VIA #1 timer 1 makes the interrupts (128Hz, every second one is used).
+VIA #1 timer 2 measures CPU time. The KERNAL uses timer 2 for the serial
+bus, so the CPU time will be wrong during such transfers.
+
+To do
+-----
+
+  - disc access with the KERNAL (fs_ide64.s does this on the C64)
+  - applications, .lunixrc
+  - beep, colors, joysticks, state of the shift keys (keyb_stat)

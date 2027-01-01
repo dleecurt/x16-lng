@@ -48,5 +48,13 @@
 #  define size_y	24
 #  define MAX_CONSOLES		1
 #endif
+#ifdef VERA_CONSOLE
+;// defines for VERA console (Commander X16)
+#  define size_x	80
+#  define size_y	60
+#  define MAX_CONSOLES		6
+#  define color_normal	$61	; white on blue
+#  define color_rvs	$16	; blue on white
+#endif
 
 #endif

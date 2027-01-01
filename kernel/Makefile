@@ -1,7 +1,7 @@
 # -*- make -*-
 
 # List of modules
-ifeq "$(MACHINE)" "atari"
+ifneq "$(filter $(MACHINE),atari x16)" ""
     MODULES=
 else
     MODULES=$(addprefix modules/,sswiftlink sfifo64 rs232std swiftlink fifo64)
@@ -81,6 +81,9 @@ endif
 ifeq "$(MACHINE)" "atari"
  START_ADDRESS=20480
 endif
+ifeq "$(MACHINE)" "x16"
+ START_ADDRESS=4096
+endif
 
 $(BOOT) : $(BOOTOBJ)
 	lld -o $@ -s $(START_ADDRESS) $^
@@ -95,5 +98,6 @@ clean :
 
 distclean : clean
 	$(RM) ../include/config.h ../include/zp.h ../include/jumptab.h \
-	  ../include/ksym.h lunix.c* boot.c* lunix.atari boot.atari $(MODULES) \
+	  ../include/ksym.h lunix.c* boot.c* lunix.atari boot.atari \
+	  lunix.x16 boot.x16 $(MODULES) \
 	  globals.txt lng_kfunc.txt

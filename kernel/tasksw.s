@@ -65,6 +65,9 @@ force_taskswitch:
 		sta  lk_timer
 		jmp  irq_handler_2
 
+#ifdef X16
+#		include MACHINE(irqentry.s)
+#else
 to_brk:	jmp  brk_handler
 
 irq_handler:
@@ -77,6 +80,7 @@ irq_handler:
 		lda  $104,x
 		and  #$10
 		bne  to_brk
+#endif
  
 irq_handler_2:
 		;; push memory configuration
