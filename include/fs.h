@@ -47,6 +47,11 @@
 #define iecsmb_dirstate 7
 //		$80 - opened stream is a directory, stream has been just opened
 //		$c0 - directory header has been skipped
+// read-ahead/write-behind buffer (only with HAVE_KERNAL_IEC)
+#define iecsmb_rpos 8		; index of next byte to read
+#define iecsmb_rend 9		; index of first byte after the valid ones
+#define iecsmb_rbuf 10		; rest of the SMB is the buffer
+#define SMB_SIZE    32
 
 #define usersmb_ufunc 5
 #define fsuser_fgetc  1

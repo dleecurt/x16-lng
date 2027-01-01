@@ -1,0 +1,6 @@
+#! sh -s
+#;;
+#;; lunix loads this at startup,
+#;; Commander X16 version
+#;;
+echo "have a lot of fun!"

@@ -1,20 +1,46 @@
 LNG for the Commander X16
 =========================
 
-Status: the kernel boots, 6 consoles (80x60) and the keyboard work.
-There is no disc access yet, so no applications can be loaded.
+Status: boots, 6 consoles (80x60), keyboard, disc access (/disk8), shell and
+most of the applications work.
 
 Building and running
 --------------------
 
   make MACHINE=x16 package
 
-creates pkg/lunix-x16.prg, which is started from BASIC like any other
-program:
+(use "make distclean" before changing to another MACHINE) creates
 
-  x16emu -prg pkg/lunix-x16.prg -run
+  pkg/x16disc/         everything that belongs on the disc
+  pkg/lunix-x16.prg    the system itself (same as x16disc/AUTOBOOT.X16)
 
-(use "make distclean" before changing to another MACHINE)
+Start the emulator with the directory as disc, LNG is started automatically:
+
+  x16emu -fsroot pkg/x16disc
+
+or, if the ROM is too old for AUTOBOOT.X16:
+
+  x16emu -fsroot pkg/x16disc -prg pkg/lunix-x16.prg -run
+
+To use a SD card (image) copy the contents of pkg/x16disc, including the
+hidden file .lunixrc, to its root directory.
+
+"make package" creates pkg/x16disc from scratch, don't keep your own files
+there.
+
+Disc access
+-----------
+
+/disk8 is the SD card or the HostFS of the emulator. Files and directories
+of 16 characters or less can be used.
+
+  - there is no search path, after "cd directory" the commands are not found
+    any longer. Use absolute names in CMDR-DOS syntax to start them from
+    the root directory: /disk8///:cd ..
+  - existing files are not overwritten (as on the C64), rm them first
+  - only one directory can be read at the same time
+  - written data is collected in blocks of 22 bytes, so the error message
+    for a full disc might come a bit late
 
 Keys
 ----
@@ -44,8 +70,11 @@ The X16 KERNAL
 LNG doesn't replace the KERNAL ROM. Interrupts arrive through the vectors
 at $0314 (see irqentry.s). The KERNAL uses $80-$a8 in the zeropage, which
 belongs to the tasks in LNG, so these bytes must be swapped around every
-KERNAL call (see keyboard.s for an example, it calls the KERNAL's IRQ handler
-64 times per second to get the keys).
+KERNAL call (see ../opt/iec_kernal.s). The keyboard driver calls the KERNAL's
+IRQ handler 64 times per second to get the keys.
+
+Interrupts must stay disabled during disc operations, because the KERNAL
+temporarily uses $02-$09, which is kernel data of LNG.
 
 Timers
 ------
@@ -57,6 +86,7 @@ bus, so the CPU time will be wrong during such transfers.
 To do
 -----
 
-  - disc access with the KERNAL (fs_ide64.s does this on the C64)
-  - applications, .lunixrc
+  - real time clock (time, uptime, date), RS232 (getty, microterm, slip, ppp).
+    See X16_SKIP in apps/Makefile for applications that are not built.
+  - networking applications are built, but haven't been tested
   - beep, colors, joysticks, state of the shift keys (keyb_stat)

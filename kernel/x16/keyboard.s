@@ -35,7 +35,11 @@ _keymap_end:
 keyb_scan:
 		;; (called by the system 64 times per second, IRQ is disabled)
 
-		ldx  #KZP_SIZE-1
+		lda  kernal_busy
+		beq  +
+		rts						; the KERNAL is in use (see iec_kernal.s)
+
+	+	ldx  #KZP_SIZE-1
 	-	lda  KZP,x
 		sta  KZP_TASK,x
 		lda  KZP_KERNAL,x

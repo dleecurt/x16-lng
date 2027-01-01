@@ -10,7 +10,7 @@ COMPFLAGS=
 #
 # MACHINE=c64 to create Commodore64 version (binaries in bin64)
 # MACHINE=c128 for Commodore128 version (binaries in bin128)
-# MACHINE=x16 for Commander X16 version (kernel only, work in progress)
+# MACHINE=x16 for Commander X16 version (work in progress)
 # MACHINE=atari for Atari 65XE/800/130 version (no binaries right now)
 
 MACHINE ?=c64
@@ -48,7 +48,7 @@ IAPPS=connd ftp tcpipstat tcpip ppp loop slip httpd telnet popclient
 
 #============== end of configurable section ============================
 
-.PHONY : all apps kernel libstd help package clean distclean devel
+.PHONY : x16package x16disc all apps kernel libstd help package clean distclean devel
 
 export PATH:=$(PWD)/devel_utils:$(PWD)/devel_utils/atari:$(PWD)/devel_utils/x16:$(PATH):.
 export LUPO_INCLUDEPATH=:$(PWD)/kernel:$(PWD)/include
@@ -64,7 +64,14 @@ else
     BINDIR=$(patsubst c%,bin%,$(MACHINE))
 endif
 
-ifneq "$(filter $(MACHINE),atari x16)" ""
+ifeq "$(MACHINE)" "x16"
+# (see apps/Makefile for the reasons)
+X16_SKIP=232echo 232term microterm getty slip ppp time uptime \
+     ciartc smwrtc dcf77 ide64rtc
+X16_APPS=$(filter-out $(X16_SKIP),$(APPS) $(IAPPS))
+endif
+
+ifeq "$(MACHINE)" "atari"
 all : kernel
 else
 all : kernel libstd apps help
@@ -120,6 +127,17 @@ x16package: binaries
 	-mkdir -p pkg
 	mkx16prg $(BINDIR)/boot.x16 $(BINDIR)/lunix.x16 pkg/lunix-x16.prg
 
+# directory for the emulator (x16emu -fsroot pkg/x16disc), can also be copied
+# to a SD card
+x16disc: x16package
+	rm -rf pkg/x16disc
+	mkdir -p pkg/x16disc
+	cp pkg/lunix-x16.prg pkg/x16disc/AUTOBOOT.X16
+	cp kernel/x16/lunixrc pkg/x16disc/.lunixrc
+	cd apps ; cp $(X16_APPS) ../pkg/x16disc
+	cd help ; cp *.html ../pkg/x16disc
+	cd scripts ; cp $(SAPPS) ../pkg/x16disc
+
 cbmdisc: binaries
 	echo creating LUnix disc image for $(MACHINE)
 	c1541 -format lunix,00 d64 lunix-$(MACHINE).d64 > /dev/null
@@ -154,7 +172,8 @@ ifeq "$(MACHINE)" "atari"
 disc:	ataridisc
 package: ataripackage
 else ifeq "$(MACHINE)" "x16"
-package: x16package
+disc:	x16disc
+package: x16package x16disc
 else
 disc:	cbmdisc
 package: cbmpackage

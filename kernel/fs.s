@@ -63,9 +63,15 @@ resolve_path:	ldy  #0
 		pha
 		lda  syszp+1
 		pha
+		lda  syszp+2		; (getenv changes syszp+2, but it's needed
+		pha			; as open mode or command later)
 		lda  #<pwd_name
 		ldy  #>pwd_name
 		jsr  getenv
+		tax
+		pla
+		sta  syszp+2
+		txa			; (A=0 if not found)
 		beq  .rslv_loc		; no PWD - use the same as current process
 		sta  syszp
 		sty  syszp+1

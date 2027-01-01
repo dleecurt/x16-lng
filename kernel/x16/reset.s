@@ -29,6 +29,24 @@
 		lda  KERNAL_CINV+1
 		sta  lkf_kernal_irq+1
 
+		;; the KERNAL has no call to clear the status byte, so get its
+		;; address out of READST ("jmp readst", "lda status")
+
+		lda  $ffb8
+		sta  tmpzp
+		lda  $ffb9
+		sta  tmpzp+1
+		ldy  #0
+		lda  (tmpzp),y
+		cmp  #$ad
+		bne  +
+		iny
+		lda  (tmpzp),y
+		sta  lkf_kernal_status+1
+		iny
+		lda  (tmpzp),y
+		sta  lkf_kernal_status+2
+	+
 		;; save the zeropage of the KERNAL
 
 		ldx  #KZP_SIZE-1

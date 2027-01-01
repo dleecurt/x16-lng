@@ -32,7 +32,7 @@ OBJ=init.o delay.o hook.o keyboard.o lock.o panic.o \
 # Boot-loader objects (for "boot.*")
 BOOTOBJ=bootstrap.o calib.o
 
-all : $(KERNEL) $(BOOT) modules
+all : $(KERNEL) $(BOOT) ../include/jumptab.h modules
 
 # Rules
 %.o : %.s ; luna -qOo $@ $< $(COMPFLAGS)

@@ -10,7 +10,9 @@
 #include <fs.h>
 #include <zp.h>
 
-#include MACHINE(iec.s)
+#ifndef HAVE_KERNAL_IEC
+# include MACHINE(iec.s)
+#endif
 
 		.global fs_iec_fopen
 		.global fs_iec_fopendir
@@ -34,7 +36,11 @@ byte			equ syszp+6
 status			equ syszp+7
 
 		;; include lowlevel stuff
-#include "opt/iec_1541.s"
+#ifdef HAVE_KERNAL_IEC
+# include "opt/iec_kernal.s"
+#else
+# include "opt/iec_1541.s"
+#endif
 
 #ifdef HAVE_64NET2
 #include "opt/iec_64net2.s"
@@ -145,11 +151,15 @@ sleep_if_1541:
 		jsr  sleep				; sleep for (at least) 2.5 seconds
 	+	rts					; time for the drive to locate the file
 #else
+# ifdef HAVE_KERNAL_IEC
+sleep_if_1541:					; no delay needed for SD card/HostFS
+# else
 sleep_if_1541:
 		ldx  #<150
 		ldy  #>150
 		jsr  sleep				; sleep for (at least) 2.5 seconds
 							; time for the drive to locate the file
+# endif
 check_64net2_flag:
 		rts					; dummy...
 #endif
@@ -235,7 +245,18 @@ readout_errchannel:
 		lda  #$0a
 		jsr  printk
 #endif		
-	+	sei
+	+
+#ifdef HAVE_KERNAL_IEC
+		;; read until the end, otherwise the next message won't start with
+		;; its first byte
+	-	lda  status
+		bne  +
+		jsr  get_byte
+		jmp  -
+	+	lda  #0					; (EOF is no error)
+		sta  status
+#endif
+		sei
 		jsr  send_untalk
 		lda  status
 		cmp  #1					; if A<>0 then c=1
@@ -340,8 +361,20 @@ _raw_fopen:
 		ldx  syszp+3
 		stx  ch_device
 		jsr check_64net2_flag
+#ifdef HAVE_KERNAL_IEC
+		;; directories can only be read through channel 0
+		bit  fopen_flags
+		bpl  +
+		lda  dir_open
+		bne  toomanyf			; (only one at a time)
+		inc  dir_open
+		ldy  #0
+		beq  ++
+	+
+#endif
 		jsr  alloc_secadr
 		bcs  toomanyf
+	+
 		tya
 		ora  #$60
 		sta  ch_secadr
@@ -392,6 +425,14 @@ _raw_fopen:
 		ldy  #iecsmb_dirstate
 		lda  fopen_flags
 		sta  (syszp),y
+
+#ifdef HAVE_KERNAL_IEC
+		lda  #iecsmb_rbuf		; read buffer is empty
+		ldy  #iecsmb_rpos
+		sta  (syszp),y
+		iny
+		sta  (syszp),y
+#endif
 
 		jsr  disable_nmi
 		SPEED_1MHZ				; switch to 1MHz
@@ -473,6 +514,14 @@ fs_iec_fclose:
 		jsr  disable_nmi
 		SPEED_1MHZ				; switch to 1MHz
 		jsr  close_channel
+#ifdef HAVE_KERNAL_IEC
+		ldy  #fsmb_flags
+		lda  (syszp),y
+		and  #fflags_write
+		beq  +
+		jsr  write_behind
+	+
+#endif
 		ldy  #iecsmb_secadr
 		lda  (syszp),y
 		sta  ch_secadr
@@ -491,6 +540,112 @@ fs_iec_fclose:
 		jsr  leave_atomic
 		jmp  -
 
+#ifdef HAVE_KERNAL_IEC
+fs_iec_fgetc:
+		jsr  _get_buffered
+		bcc  +
+		jsr  enter_atomic
+		jsr  _get_buffered		; (somebody else might have filled it)
+		bcc  ++
+
+		ldy  #iecsmb_status
+		lda  (syszp),y
+		cmp  #iecstatus_eof
+		beq  _fgetc_eof
+		jsr  close_channel
+		jsr  read_ahead
+		jsr  _get_buffered
+		bcc  ++
+		ldy  #iecsmb_status
+		lda  (syszp),y
+		cmp  #iecstatus_eof
+		bne  get_ioerr
+
+_fgetc_eof:
+		lda  #lerr_eof
+		bne  get_ioerr+2
+
+	+	jmp  io_return
+	+	pha
+		jsr  leave_atomic
+		pla
+		jmp  io_return
+
+		;; get byte from read-ahead buffer, c=1 if empty
+_get_buffered:
+		sei
+		ldy  #iecsmb_rpos
+		lda  (syszp),y
+		iny						; (-> iecsmb_rend)
+		cmp  (syszp),y
+		beq  +					; (c=1)
+		pha
+		adc  #1					; (c=0, rpos<rend)
+		dey
+		sta  (syszp),y
+		pla
+		tay
+		lda  (syszp),y
+		clc
+	+	cli
+		rts
+
+		;; fill buffer, updates iecsmb_status
+read_ahead:
+		jsr  _select_file
+		jsr  read_block_iec
+	-	ldy  #iecsmb_status
+		lda  status
+		sta  (syszp),y
+		rts
+
+_select_file:
+		lda  #0
+		sta  status
+		ldy  #iecsmb_secadr
+		lda  (syszp),y
+		sta  ch_secadr
+		ldy  #fsmb_minor
+		lda  (syszp),y
+		sta  ch_device
+		rts
+
+		;; write contents of the buffer, updates iecsmb_status
+write_behind:
+		ldy  #iecsmb_rend
+		lda  (syszp),y
+		cmp  #iecsmb_rbuf
+		beq  +					; nothing to do
+		jsr  close_channel
+		jsr  _select_file
+		jsr  write_block_iec
+		jmp  -
+	+	rts
+
+		;; Bytes are collected in the SMB. So an error (eg. disc full) might
+		;; be reported some bytes too late.
+fs_iec_fputc:
+		jsr  enter_atomic
+		ldy  #iecsmb_rend
+		lda  (syszp),y
+		tay
+		lda  syszp+5
+		sta  (syszp),y
+		iny
+		tya
+		ldy  #iecsmb_rend
+		sta  (syszp),y
+		cmp  #SMB_SIZE
+		bne  +
+		jsr  write_behind
+		ldy  #iecsmb_status
+		lda  (syszp),y
+		bne  get_ioerr
+	+	jsr  leave_atomic
+		lda  syszp+5
+		jmp  io_return
+
+#else
 fs_iec_fgetc:
 		jsr  prep_inchannel
 		bcs  ++
@@ -510,9 +665,11 @@ fs_iec_fgetc:
 	+	jsr  leave_atomic
 		lda  syszp+5
 		jmp  io_return
+#endif
 
 get_ioerr:
 		lda  #lerr_ioerror
+		;; (get_ioerr+2 is used above)
 	+	pha
 		jsr  leave_atomic
 		pla
@@ -563,6 +720,7 @@ prep_inchannel:
 		sec
 		rts
 
+#ifndef HAVE_KERNAL_IEC
 fs_iec_fputc:
 		jsr  enter_atomic
 		jsr  disable_nmi
@@ -612,6 +770,8 @@ _toioerr:
 	+	jsr  leave_atomic
 		jmp  io_return
 
+#endif
+
 		;; bring channel into idle state
 close_channel:
 		sei
@@ -640,8 +800,15 @@ alloc_secadr:
 		iny
 		rts						; return with carry clear, y=secadr (2..9)
 
-		;; X=ch_device (range 8..15), Y=secadr (range 2..9)
+		;; X=ch_device (range 8..15), Y=secadr (range 2..9, 0=directory)
 free_secadr:
+#ifdef HAVE_KERNAL_IEC
+		cpy  #0
+		bne  +
+		sty  dir_open
+		rts
+	+
+#endif
 		lda  btab2r-2,y
 		eor  #$ff
 		and  adrmap-8,x
@@ -803,6 +970,130 @@ fs_iec_freaddir:
 		jsr  prep_inchannel
 		bcs  _jtocatcherr
 
+#ifdef HAVE_KERNAL_IEC
+		;; formatted directory (as displayed by BASIC), every line is
+		;;   .buf 2    - link (0 after the last line)
+		;;   .buf 2    - length in blocks of 256 bytes
+		;;   .text     - "name" in quotes, type, "<" if write protected
+		;;   .byte 0
+		;; the first line is the name of the disc, the last one (without
+		;; quotes) tells the free space
+
+		ldy  #iecsmb_dirstate
+		lda  (syszp),y
+		and  #$40
+		bne  next_entry
+
+		lda  #$c0				; header is skipped only once
+		sta  (syszp),y
+		jsr  get_byte			; skip load address
+		jsr  get_byte
+		ldx  status
+		bne  to_dir_error
+		jsr  dir_skip_bytes		; skip link and number
+		jsr  dir_skip_line
+
+next_entry:
+		ldx  status
+		bne  to_dir_error
+		jsr  get_byte
+		sta  byte_count
+		jsr  get_byte
+		ora  byte_count
+		beq  to_readdir_eof		; no more lines
+		ldx  status
+		bne  to_dir_error
+
+		ldy  #2
+		lda  #0
+	-	sta  (syszp+2),y		; clear length and date
+		iny
+		cpy  #12
+		bne  -
+		jsr  get_byte
+		ldy  #3
+		sta  (syszp+2),y
+		jsr  get_byte
+		ldy  #4
+		sta  (syszp+2),y
+
+	-	jsr  dir_get_char		; search for beginning of name
+		beq  to_readdir_eof		; no name, it's the last line
+		cmp  #$22
+		bne  -
+
+		lda  #12				; read filename
+		sta  byte_count
+	-	jsr  dir_get_char
+		beq  +
+		cmp  #$22
+		beq  +
+		ldy  byte_count
+		cpy  #12+16
+		beq  -					; (too long, truncate)
+		sta  (syszp+2),y
+		inc  byte_count
+		bne  -
+	+	ldy  byte_count
+		lda  #0
+		sta  (syszp+2),y		; terminate with $00
+
+	-	jsr  dir_get_char		; file type
+		beq  +
+		cmp  #" "
+		beq  -
+	+	ldx  #%00000111			; -rwx
+		cmp  #"D"
+		bne  +
+		ldx  #%10000111			; drwx
+	+	txa
+		ldy  #1
+		sta  (syszp+2),y
+		dey
+		lda  #%00000011			; length and permissions are valid
+		sta  (syszp+2),y
+		lda  byte
+		beq  +
+
+	-	jsr  dir_get_char		; skip rest of line
+		beq  +
+		cmp  #"<"
+		bne  -
+		ldy  #1
+		lda  (syszp+2),y
+		and  #%11111101			; write protected
+		sta  (syszp+2),y
+		bne  -
+	+	jmp  leave_all
+
+to_readdir_eof:
+		ldy  #iecsmb_status
+		lda  #iecstatus_eof
+		sta  (syszp),y
+		jmp  readdir_eof
+
+dir_skip_bytes:					; skip 4 bytes
+		jsr  +
+	+	jsr  +
+	+	jmp  get_byte
+
+dir_skip_line:
+		jsr  dir_get_char
+		bne  dir_skip_line
+		rts
+
+		;; get character of a line, zero at the end (or on error)
+dir_get_char:
+		lda  status
+		bne  +
+		jsr  get_byte
+		cmp  #0
+		rts
+	+	lda  #0
+		sta  byte
+		rts
+
+#else
 		ldy  #iecsmb_dirstate
 		lda  (syszp),y
 		and  #$40
@@ -911,6 +1202,8 @@ skip_entry:
 	+	jmp  leave_all
 
 
+#endif
+
 dir_error:
 		txa
 		and  #iecstatus_eof
@@ -932,6 +1225,13 @@ readdir_eof:
 		;;  UNIX: a=97, A=65
 		;;  CBM:  a=65, A=193
 
+#ifdef HAVE_KERNAL_IEC
+		;; (the X16 is in ISO mode, no conversion needed)
+unix2cbm:
+cbm2unix:
+		cmp  #0					; (callers expect the Z flag)
+		rts
+#else
 unix2cbm:
 		cmp  #65
 		bcc  ++					; A < 65, then done
@@ -957,6 +1257,7 @@ cbm2unix:
 		eor  #$80+$20			; 193 <= A < 220, then -128
 	+	eor  #$20
 	+	rts
+#endif
 
 ;;; ----------------------------- variables -------------------------------
 
@@ -973,6 +1274,9 @@ cbm2unix:
 ; iec_dev_flag:	.buf 0	; bit 7 =1 - iec device, bit 7 =0 - 64net/2 device
 #endif
 ;ch_state:	.byte 0	; state of channel (idle/listen/talk)
+#ifdef HAVE_KERNAL_IEC
+dir_open:	.byte 0			; channel 0 is in use
+#endif
 adrmap:		.byte 0,0,0,0, 0,0,0,0	; 8 possible sec-adrs per device (8..15)
 
 ;ch_secadr:	.buf 1	; secondary address

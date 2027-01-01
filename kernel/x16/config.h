@@ -30,9 +30,8 @@
 ;// -------------------------
 ;// this forces kernel to load sh and execute lunixrc script upon boot
 ;// instead of executing built-in microshell
-;// (needs disc access, which the X16 port doesn't have yet)
 
-;#define HAVE_INITSCRIPT
+#define HAVE_INITSCRIPT
 
 
 ;// Misc stuff
@@ -49,6 +48,9 @@
 ;// 80x60 text console, text is stored in the memory of the video chip
 #define VERA_CONSOLE
 #define MULTIPLE_CONSOLES
+
+;// disc access with the KERNAL (SD card, HostFS of the emulator)
+#define HAVE_KERNAL_IEC
 
 ;// the X16 always runs at full speed
 #define SPEED_MAX

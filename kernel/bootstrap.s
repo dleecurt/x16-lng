@@ -161,6 +161,20 @@ start:
 		inx
 		bne  -
 
+#ifdef X16
+		;; pages without RAM for LNG (else meminfo would show them as free)
+		lda  #memown_sys
+		ldx  #$c0				; ROM
+	-	sta  lk_memown,x
+		inx
+		bne  -
+		sta  lk_memown+$9f		; I/O
+		ldx  #3					; zeropage, stack, KERNAL
+	-	sta  lk_memown,x
+		dex
+		bpl  -
+#endif
+
 		ldx  #31
 	-	lda  _initmemmap,x
 		sta  lk_memmap,x
