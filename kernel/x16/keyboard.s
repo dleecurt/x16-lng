@@ -10,6 +10,7 @@
 
 kernal_irq:	.word 0				; KERNAL's IRQ handler (set by x16/reset.s)
 _key:		.byte 0
+_modifiers:	.byte 0
 
 		;; (the KERNAL does all the decoding and has its own lock keys)
 locktab:
@@ -30,6 +31,7 @@ _keymap:
 		.byte $11,$82			; cursor down
 		.byte $1d,$83			; cursor right
 		.byte $9d,$84			; cursor left
+		.byte $82,$02			; page up = CTRL+b
 _keymap_end:
 
 keyb_scan:
@@ -63,6 +65,8 @@ keyb_scan:
 _kernal_done:
 		jsr  KERNAL_GETIN
 		sta  _key
+		jsr  KERNAL_MODIFIERS
+		sta  _modifiers
 
 		ldx  #KZP_SIZE-1
 	-	lda  KZP,x
@@ -75,6 +79,20 @@ _kernal_done:
 		lda  _key
 		bne  +
 		rts						; no key
+
+		;; "page down" and "end" have the same codes as CTRL+b and CTRL+d
+	+	cmp  #$02
+		beq  +
+		cmp  #$04
+		bne  +++
+	+	tax
+		lda  _modifiers
+		and  #4
+		bne  +					; CTRL is pressed
+		cpx  #$04
+		beq  _ignore			; "end" would be end of file
+		ldx  #$06				; page down = CTRL+f
+	+	txa
 
 	+	cmp  #$85
 		bcc  +
@@ -93,6 +111,7 @@ _kernal_done:
 		bpl  -
 		cmp  #$80				; ignore keys without ASCII code
 		bcc  ++
+_ignore:
 		rts
 
 	+	lda  _keymap+1,x

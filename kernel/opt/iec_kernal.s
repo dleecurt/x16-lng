@@ -148,7 +148,12 @@ read_block_iec:
 		dec  byte				; error, byte isn't valid
 	+	jsr  KERNAL_UNTLK
 		jsr  kernal_leave
-		lda  byte
+		lda  status
+		cmp  #iecstatus_eof+2	; nothing to read, file is empty
+		bne  +
+		lda  #iecstatus_eof
+		sta  status
+	+	lda  byte
 		ldy  #iecsmb_rend
 		sta  (syszp),y
 		rts

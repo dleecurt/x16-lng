@@ -1,0 +1,48 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN"
+    "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta name="generator" content="HTML Tidy, see www.w3.org" />
+<title>vi</title>
+
+<body>
+usage: vi [file]
+
+<p>Full screen editor, a small version of vi (Commander X16 only).</p>
+
+<pre>
+Keys without a description work like those of vi. Most of them take a
+number in front (3dd, 5x, 2dw).
+
+moving    h j k l  cursor keys   character, line
+          w b e  (W B E)         word
+          0 ^ $                  line
+          G  5G  gg              last line, line 5, first line
+          PgUp PgDn  ^B ^F ^U ^D page, half page
+          /text  n  N            search, again, backwards
+
+typing    i a I A o O            start, ESC to finish
+
+changing  x X  rc  J             delete, replace by c, join lines
+          d c y + motion         delete, change, copy (dw, c$, yG)
+          dd cc yy  D C Y s S
+          p P                    put deleted or copied text
+          u                      undo last change, again: redo
+
+files     :w  :w name  :w!       save, save as, overwrite
+          :q  :q!  :wq  :x  ZZ   quit, without saving, with saving
+
+other     :5  :$  ^G  ^L         go to line, show position, redraw
+</pre>
+
+<p>The size of a file is limited by the free memory (about 12k). Larger
+files are refused. There isn't enough memory to run two editors at the same
+time, but smaller programs can be used on the other consoles. Lines longer than the screen are not wrapped, the screen
+scrolls to the side. Every file is read again after it has been written, to be
+sure that it is complete. If you see "NOT SAVED", then the old file is
+probably gone, but the text is still in memory. So don't quit, save it with
+another name.</p>
+
+<p>There's only one level of undo, no "." command and no visual mode.</p>
+
+</body></html>

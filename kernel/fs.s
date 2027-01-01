@@ -73,6 +73,15 @@ resolve_path:	ldy  #0
 		sta  syszp+2
 		txa			; (A=0 if not found)
 		beq  .rslv_loc		; no PWD - use the same as current process
+		pha			; temp_name is used by all tasks
+		tya			; (path_done does the unlock)
+		pha
+		sec
+		ldx  #lsem_path
+		jsr  lock
+		pla
+		tay
+		pla
 		sta  syszp
 		sty  syszp+1
 		ldy  #0
@@ -98,6 +107,12 @@ resolve_path:	ldy  #0
 		inx
 		cpx  #32
 		bne  -
+		ldx  #lsem_path		; name is too long
+		jsr  unlock
+		lda  #lerr_nosuchfile
+		sec
+		rts
+
 	+	lda  #<temp_name
 		ldy  #>temp_name
 		sta  syszp
@@ -371,6 +386,28 @@ alloc_pfd:
 
 ;;;******************************************************
 
+		;; release buffer for path names (if in use by this task)
+		;; and return the result of the device to the caller
+
+path_done:
+		php
+		pha
+		txa
+		pha
+		tya
+		pha
+		ldx  #lsem_path
+		jsr  unlock
+		pla
+		tay
+		pla
+		tax
+		pla
+		plp
+		bcs  +
+		rts
+	+	jmp  catcherr
+
 		;; function: fopendir
 		;; open directory for reading with freaddir
 		;; < A/Y = filename
@@ -386,6 +423,10 @@ fopendir:
 		asl  a
 		tay
 		sei
+		jsr  call_fopendir
+		jmp  path_done
+
+call_fopendir:
 		lda  mtab_fopendir+1,y
 		pha
 		lda  mtab_fopendir,y
@@ -410,6 +451,10 @@ fopen:
 		asl  a
 		tay
 		sei
+		jsr  call_fopen
+		jmp  path_done
+
+call_fopen:
 		lda  mtab_fopen+1,y
 		pha
 		lda  mtab_fopen,y
@@ -626,6 +671,10 @@ fcmd:
 		asl  a
 		tay
 		sei
+		jsr  call_fcmd
+		jmp  path_done
+
+call_fcmd:
 		lda  mtab_fcmd+1,y
 		pha
 		lda  mtab_fcmd,y
@@ -682,7 +731,4 @@ fgetdevice:
 
 pwd_name:	.text "PWD",0
 temp_name:	.buf 32		;; temporary buffer for name resolving
-				;; not protected, potential problem if two
-				;; fopen's would happen in exactly the same
-				;; time
-
+				;; protected by lsem_path

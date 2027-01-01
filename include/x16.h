@@ -32,6 +32,7 @@
 #define KERNAL_SCREEN_MODE $ff5f
 #define KERNAL_CHROUT      $ffd2
 #define KERNAL_GETIN       $ffe4
+#define KERNAL_MODIFIERS $fec0   ;// state of shift (1), alt (2), ctrl (4)... keys
 
 ;// LNG gives $80-$bf to its tasks, but the KERNAL, its DOS and its audio
 ;// code keep variables in $80-$a8. So these must be swapped around every

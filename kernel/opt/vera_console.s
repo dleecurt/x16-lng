@@ -239,6 +239,29 @@ cons_scroll_up:
 		plp
 	+	rts
 
+		;; scroll down (reverse), always has to copy
+cons_scroll_down:
+		ldy  scrl_y2
+	-	lda  #1
+		sta  VERA_CTRL			; select port 1 (destination)
+		ldx  #0
+		jsr  set_addr
+		lda  #0
+		sta  VERA_CTRL			; select port 0 (source)
+		dey
+		jsr  set_addr
+		ldx  #size_x
+	-	lda  VERA_DATA0
+		sta  VERA_DATA1
+		lda  VERA_DATA0
+		sta  VERA_DATA1
+		dex
+		bne  -
+		cpy  scrl_y1
+		bne  --
+		ldx  #0
+		jmp  clear_line
+
 		;; only a part of the screen, have to copy
 scroll_region:
 		ldy  scrl_y1
@@ -408,6 +431,18 @@ do_escapes:
 		lda  #$ff
 		sta  esc_par
 		rts
+
+	+	cmp  #77
+		bne  ++
+
+		;; <ESC>M
+		lda  csry
+		cmp  scrl_y1
+		beq  +
+		jsr  cons_csrup
+		jmp  leave_esc
+	+	jsr  cons_scroll_down
+		jmp  leave_esc
 
 	+	cmp  #68
 		bne  leave_esc
