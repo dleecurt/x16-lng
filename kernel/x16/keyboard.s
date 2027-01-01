@@ -35,6 +35,8 @@ _keymap_end:
 keyb_scan:
 		;; (called by the system 64 times per second, IRQ is disabled)
 
+		jsr  beep_tick
+
 		lda  kernal_busy
 		beq  +
 		rts						; the KERNAL is in use (see iec_kernal.s)

@@ -53,8 +53,7 @@
 #  define size_x	80
 #  define size_y	60
 #  define MAX_CONSOLES		6
-#  define color_normal	$61	; white on blue
-#  define color_rvs	$16	; blue on white
+#  define color_normal	$61	; white on blue (high nibble is background)
 #endif
 
 #endif

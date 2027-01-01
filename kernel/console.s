@@ -14,8 +14,11 @@
 		;; changes: A
 .global beep
 
+#ifdef HAVE_VERA
+# include "opt/vera_beep.s"
+#else
 beep:
-#ifdef HAVE_SID
+# ifdef HAVE_SID
 		lda #%00011001
 		sta SID_VOL		; set volume
 		lda #$09		; attack 2ms, decay 750ms
@@ -30,8 +33,9 @@ beep:
 		sta SID_VCREG1
 		lda #%00100001		; turn on sound
 		sta SID_VCREG1
-#endif
+# endif
 		rts
+#endif
 
 		;; function: printk
 		;; < A=char

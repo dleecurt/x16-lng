@@ -68,7 +68,7 @@ ifeq "$(MACHINE)" "x16"
 # (see apps/Makefile for the reasons)
 X16_SKIP=232echo 232term microterm getty slip ppp \
      ciartc smwrtc dcf77 ide64rtc
-X16_APPS=$(filter-out $(X16_SKIP),$(APPS) $(IAPPS)) x16rtc
+X16_APPS=$(filter-out $(X16_SKIP),$(APPS) $(IAPPS)) x16rtc color
 endif
 
 ifeq "$(MACHINE)" "atari"

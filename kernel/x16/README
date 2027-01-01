@@ -70,6 +70,20 @@ Keys
   F1-F6   go to console 1-6
   F7/F8   previous/next console
 
+Colors and beep
+---------------
+
+  color                     show all colors
+  color lightgreen          change text color of this console
+  color lightgreen black    change text and background, clear screen
+
+Programs can use the ANSI codes: <ESC>[30-37m, 90-97m (text), 40-47m, 100-107m
+(background), 39m, 49m, 0m (default), 7m, 27m (reverse). <ESC>[8] makes the
+current colors the default, as in the console of Linux. Bold (1m) and the 256
+color codes are ignored.
+
+Character 7 beeps (command "beep"). This uses voice 15 of the PSG.
+
 Memory map
 ----------
 
@@ -111,4 +125,4 @@ To do
   - RS232 (getty, microterm, slip, ppp).
     See X16_SKIP in apps/Makefile for applications that are not built.
   - networking applications are built, but haven't been tested
-  - beep, colors, joysticks, state of the shift keys (keyb_stat)
+  - joysticks, state of the shift keys (keyb_stat)

@@ -29,7 +29,7 @@
 
 		;; layout of the status of a console, see end of file
 		STATE_TOP  equ 6		; offset of scrl_top
-		STATE_SIZE equ 9
+		STATE_SIZE equ 12
 
 	;; switch to next virtual console
 	;; A: $00 - next console, $01-$7f - set number, >$80 - previous console
@@ -476,6 +476,8 @@ esc_command:
 		beq  esc_scrollregion
 		cmp  #109
 		beq  esc_attributes
+		cmp  #93
+		beq  esc_store
 		ldx  esc_par			; (only steps of one are supported)
 		cpx  #255
 		bne  +
@@ -550,21 +552,110 @@ esc_scrollregion:
 	+	rts
 
 		;; change attributes <ESC>[#a1;...m
+		;;   0 - default colors, 7 - reverse, 27 - not reverse
+		;;   30-37, 90-97 - text color,  39 - default text color
+		;;   40-47,100-107 - background, 49 - default background
 esc_attributes:
 		ldy  #$ff
-	-	iny
+_attr_next:
+		iny
 		lda  esc_par,y
-		bmi  +					; clear all attributes
-		beq  +					; clear all attributes
-		cmp  #7
-		bne  ++					; skip
-		lda  #color_rvs			; activate RVS
-		SKIP_WORD
-	+	lda  #color_normal		; de-activate RVS
-		sta  rvs_flag
-	+	cpy  esc_parcnt
-		bne  -
+		bmi  +					; no parameter
+		bne  ++
+	+	lda  defcolor
+		sta  color
+		lda  #0
+		sta  reverse
+		beq  _attr_done
+
+	+	cmp  #7
+		bne  +
+		lda  #$80
+		sta  reverse
+		bne  _attr_done
+	+	cmp  #27
+		bne  +
+		lda  #0
+		sta  reverse
+		beq  _attr_done
+
+	+	cmp  #38				; 256 colors or RGB, not supported
+		beq  _attr_end			; (would mistake the rest for commands)
+		cmp  #48
+		beq  _attr_end
+
+		cmp  #39
+		bne  +
+		lda  defcolor
+		jmp  _attr_fg
+	+	cmp  #49
+		bne  +
+		lda  defcolor
+		jmp  _attr_bg
+
+	+	ldx  #3
+	-	lda  esc_par,y
+		sec
+		sbc  _attr_base,x
+		cmp  #8
+		bcc  +
+		dex
+		bpl  -
+		bmi  _attr_done			; unknown, ignore
+
+	+	cpx  #2					; c=1, if 90-97 or 100-107
+		bcc  +
+		ora  #8
+	+	pha
+		txa
+		lsr  a					; c=1, if background
+		pla
+		tax
+		lda  _ansi_colors,x
+		bcc  _attr_fg
+		asl  a
+		asl  a
+		asl  a
+		asl  a
+
+_attr_bg:						; set background to A (bits 4-7)
+		eor  color
+		and  #$f0
+		jmp  +
+_attr_fg:						; set text color to A (bits 0-3)
+		eor  color
+		and  #$0f
+	+	eor  color
+		sta  color
+
+_attr_done:
+		cpy  esc_parcnt
+		bne  _attr_next
+_attr_end:
+		lda  color
+		bit  reverse
+		bpl  +
+		jsr  swap_nibbles
+	+	sta  rvs_flag
 		rts
+
+_attr_base:	.byte 30,40,90,100
+
+		;; ANSI colors 0-15 -> palette of VERA
+		;; (there's just one cyan and one purple)
+_ansi_colors:
+		.byte 0,2,5,8,6,4,3,15
+		.byte 11,10,13,7,14,4,3,1
+
+		;; make current colors the default <ESC>[8]
+		;; (same as in the console of Linux)
+esc_store:
+		lda  esc_par
+		cmp  #8
+		bne  +
+		lda  color
+		sta  defcolor
+	+	rts
 
 ;----------------------------------------------------------------------------
 ;
@@ -594,14 +685,20 @@ esc_attributes:
 ;;; ZEROpage: scrl_top 1
 ;;; ZEROpage: esc_flag 1
 ;;; ZEROpage: esc_parcnt 1
+;;; ZEROpage: color 1
+;;; ZEROpage: defcolor 1
+;;; ZEROpage: reverse 1
 
 ;csrx, csry:		; position of cursor
 ;cflag:				; cursor flag (bit7=enabled, bit6=drawn)
-;rvs_flag:			; current color
+;rvs_flag:			; current color (after applying reverse)
 ;scrl_y1, scrl_y2:	; first and last line of scroll region
 ;scrl_top:			; line of the map at the top of the screen
 ;esc_flag:			; escape-statemachine-flag
 ;esc_parcnt:		; number of parameters read
+;color:				; colors, bit 0-3=text, 4-7=background
+;defcolor:			; same, default colors
+;reverse:			; bit 7=reverse
 
 esc_par:	.buf 8				; room for up to 8 parameters
 
@@ -609,7 +706,7 @@ esc_par:	.buf 8				; room for up to 8 parameters
 		;; 16 bytes each (also used at startup)
 #begindef INITIAL_STATE
 		.byte 0,0,$80,color_normal,0,size_y-1,0,0,0
-		.byte 0,0,0,0,0,0,0
+		.byte color_normal,color_normal,0,0,0,0,0
 #enddef
 
 cons_state:
