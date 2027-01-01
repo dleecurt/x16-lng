@@ -13,11 +13,9 @@
 .global _nmi_jobptr
 
 nmi_handler:  
-#ifdef X16
 		pla						; KERNAL has pushed A and the ROM bank
 		sta  1
 		pla
-#endif
 		pha						; old kernal jumps in here
 		txa
 		pha
@@ -44,16 +42,10 @@ _nmi_jobptr:
           
 brk_handler:
 		sei						; catch BRKs
-#ifdef X16
 		tsx						; (X16: 5 more bytes of KERNAL on the stack)
 		lda  $10b,x
 		tay
 		lda  $10a,x
-#else
-		lda  $106,x				; BRK=breakpoint, will block process
-		tay						; get the address of the BRK-command
-		lda  $105,x				; add 1 to point to the next byte
-#endif
 		sec
 		sbc  #1					; ((this is a 6502 bug ehhh feature !
 		sta  tmpzp				;   rti after BRK will return 2 bytes

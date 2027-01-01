@@ -182,7 +182,6 @@ nostruc:
 		sta  (tmpzp),y			; store number of arguments in userzp+0
 
 
-#ifndef MMU_STACK
 
 		;; set up simple stack
 		ldy  #255
@@ -204,33 +203,6 @@ nostruc:
 		lda  #MEMCONF_USER		; use default memory configuration
 		sta  (tmpzp),y			; memconfig=standard  (= total 7 bytes)
 
-#else
-		;; we're acting differently on a C128 with MMU stackswapping
-		ldy MMU_P1L			;; get current stack ptr (we're still in current task)
-		tsx
-		stx tmpzp+5			;; store it (seems unused here)
-		lda tmpzp+2			;; new IPID is here
-		sta MMU_P1L			;; this is new task's stack
-		ldx #$ff			;; now let's setup stack
-		txs
-		lda #>task_init
-		pha				;; (1)
-		lda #<task_init
-		pha				;; (2)
-		lda #0
-		pha				;; (3) SR=0
-		pha				;; (4) A
-		pha				;; (5) X
-		pha				;; (6) Y
-		GETMEMCONF			; use current memory configuration (caller knows better)
-		pha				;; (7) memconfig
-
-						;; restore kernel-stack (in fact parent process stack)
-		ldx tmpzp+5
-		txs
-		sty MMU_P1L
-
-#endif
 
 		lda  #7				; stacksize=7
 		ldy  #tsp_stsize

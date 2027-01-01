@@ -37,16 +37,10 @@ _outofmem:
 console_open:
 fs_cons_fopen:
 		sei
-#ifdef MULTIPLE_CONSOLES
 		lda  usage_count
 		inc  usage_count
 		cmp  lk_consmax
 		bcs  _toomany
-#else
-		lda  usage_count
-		bne  _toomany
-		inc  usage_count
-#endif
 #ifndef ALWAYS_SZU
 		ldx  lk_ipid
 		lda  #tstatus_szu
@@ -63,7 +57,6 @@ fs_cons_fopen:
 		ldy  #0
 		lda  #MAJOR_CONSOLE
 		sta  (syszp),y			; set major
-#ifdef MULTIPLE_CONSOLES
 		;; now find a free console
 		;; NOTE: races here?
 		ldy #0
@@ -76,9 +69,6 @@ fs_cons_fopen:
 		;; we can fall through here because we exit above if there are no free consoles
 	+	tya
 		ldy  #0
-#else
-		lda  #0
-#endif
 		iny
 		sta  (syszp),y			; set minor
 		iny
@@ -93,11 +83,8 @@ fs_cons_fopen:
 		jsr  alloc_pfd			; (allocate local fd)
 		bcs  _toomany
 
-#if MULTIPLE_CONSOLES | !ALWAYS_SZU
 		sei
-#endif
 
-#ifdef MULTIPLE_CONSOLES
 		;; allocate internally console
 		ldy #fsmb_minor
 		lda (syszp),y
@@ -105,7 +92,6 @@ fs_cons_fopen:
 		lda usage_map
 		ora bit_n_set,y
 		sta usage_map
-#endif
 
 #ifndef ALWAYS_SZU
 		ldy  lk_ipid
@@ -114,20 +100,11 @@ fs_cons_fopen:
 		sta  lk_tstatus,y
 #endif
 
-#if MULTIPLE_CONSOLES | !ALWAYS_SZU
 		cli
-#endif
 
 		clc
 		rts
 
-#ifndef MULTIPLE_CONSOLES
-fs_cons_fclose:
-		lda  #0
-		sta  usage_count		; must still reset the usage count
-		clc						; even if there is only a single console
-		rts
-#else
 
 fs_cons_fclose:	
 		ldy  #fsmb_minor
@@ -141,7 +118,6 @@ fs_cons_fclose:
 		cli
 		clc
 		rts
-#endif
 
 fs_cons_fputc:					; data byte is in syszp+5
 		ldy  #fsmb_minor
@@ -173,12 +149,10 @@ console_passkey:
 		jmp  mun_block
 
 fs_cons_fgetc:
-#ifdef MULTIPLE_CONSOLES
 		ldy  #fsmb_minor
 		lda  (syszp),y
 		cmp  cons_visible		; is this console visible ?
 		bne  no_key				; no, then skip
-#endif
 		sei
 		ldx  rd_pointer
 		cpx  wr_pointer
@@ -227,9 +201,7 @@ got_ctrld:
 ;; ZEROpage: susp_flag 1
 ;; ZEROpage: nlflag 1
 ;; ZEROpage: usage_count 1
-#ifdef MULTIPLE_CONSOLES
 ;; ZEROpage: usage_map 1
-#endif
 
 ;wr_pointer:	.byte 0			; index to next written char in buffer
 ;rd_pointer:	.byte 0			; index to next read char in buffer
@@ -237,9 +209,7 @@ got_ctrld:
 ;nlflag:		.byte 0			; newline flag (0 : last char was newline)
 ;usage_count:	.byte 0			; number of opened consoles
 
-#ifdef MULTIPLE_CONSOLES
 ;usage_map:		.byte 0			; bitmap of used consoles
-#endif
 
 keyboard_buffer:
 		.buf BUFSIZE

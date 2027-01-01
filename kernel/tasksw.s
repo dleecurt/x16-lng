@@ -65,22 +65,7 @@ force_taskswitch:
 		sta  lk_timer
 		jmp  irq_handler_2
 
-#ifdef X16
 #		include MACHINE(irqentry.s)
-#else
-to_brk:	jmp  brk_handler
-
-irq_handler:
-		pha
-		txa
-		pha
-		tya
-		pha
-		tsx
-		lda  $104,x
-		and  #$10
-		bne  to_brk
-#endif
  
 irq_handler_2:
 		;; push memory configuration
@@ -138,21 +123,9 @@ do_taskswitch:
 		;;  ...,$ff				copy of used stack
 
 
-#ifdef C128
 #		include MACHINE(stackout.s)
-#else
-# ifdef HAVE_REU
-#		include "opt/reu_stackout.s"
-# else
-#		include MACHINE(stackout.s)
-# endif
-#endif
 
-#ifdef HAVE_REU
-#		include "opt/reu_zpageout.s"
-#else
 #		include MACHINE(zpageout.s)
-#endif
 		
 		; done, y holds IPID of current task
 		
@@ -177,21 +150,9 @@ _activate_this:
 
 		;; reload environment of the task (zeropage and stack)
 
-#ifdef HAVE_REU
-#		include "opt/reu_zpagein.s"
-#else
 #		include MACHINE(zpagein.s)
-#endif
 
-#ifdef C128
 #		include MACHINE(stackin.s)
-#else
-# ifdef HAVE_REU
-#		include "opt/reu_stackin.s"
-# else
-#		include MACHINE(stackin.s)
-# endif
-#endif
 
  		jmp  _checktimer		; look for timer interrupts
 		
@@ -200,23 +161,6 @@ _swapperidle:
 		;; we have the problem, that we can't return by rti, because there
 		;; is nothing to return to.
 
-#ifdef MMU_STACK
-		;; we're using end of stack, so we must provide a new stack
-		;; at $1d000  (in 2nd bank, under I/O)
-		ldx #$d0
-		stx MMU_P1L
-
-		;; this works in VICE X128, so it should work in a stock C128
-		;; here I use address $00100 (default), but it can be any page,
-		;; where last 10 (at least) bytes are unused
-		;; suprisingly MMU bug was discovered and this doesn't work!
-		;; (some bytes at stack are lost)
-		;ldx #1
-		;stx MMU_P1L
-		;dex						;X=0
-		;stx MMU_P1H
-		;dex						;X=255
-#endif
 
 		ldx  #255
 		txs

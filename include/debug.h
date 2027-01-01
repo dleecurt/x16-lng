@@ -8,24 +8,8 @@
 
 ;// "visible" addresses that maybe used for debugging
 
-#ifdef C64
-# define debug1       VIC_BC    ; foreground color
-# define debug2       VIC_GC0   ; background color
-# define debug3       $400      ; upper left corner of the screen
-#endif
 
-#ifdef C128
-;// these will be seen only on 40 column screen
-# define debug1       VIC_BC    ; foreground color
-# define debug2       VIC_GC0   ; background color
-# define debug3       $400      ; upper left corner of the screen
-#endif
 
-#ifdef ATARI
-# define debug1       GTIA_COLBK    ; foreground color
-# define debug2       GTIA_COLPF1   ; background color
-# define debug3       $420  	    ; upper left corner of the screen
-#endif
 
 #ifdef DEBUG
 # begindef db(textstring)

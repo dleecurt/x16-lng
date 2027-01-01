@@ -76,7 +76,6 @@ set_time:
 	+	lda  bufHR
 		ldx  bufMIN
 		ldy  bufSEC
-#ifdef X16
 		jsr  get_rtc
 		lda  bufHR				; 01-12am/pm -> 00-23
 		and  #$7f
@@ -112,23 +111,11 @@ get_rtc:
 		jsr  lkf_get_moduleif
 		nop
 		rts
-#else
-		;; FIXME -> move into kernel or system dependent library
-		sei
-		sta  CIA1_TODHR
-		stx  CIA1_TODMIN
-		sty  CIA1_TODSEC
-		lda  #0
-		sta  CIA1_TOD10
-		cli
-		rts
-#endif
 
 get_time:	
 		ldx  userzp+1
 		jsr  lkf_free
 
-#ifdef X16
 		jsr  get_rtc
 	-	bit  bufHR
 		ldx  #<bufHR
@@ -148,20 +135,6 @@ get_time:
 		ora  #$12
 		tax
 	+	stx  bufHR
-#else
-		;; FIXME
-		;; shouldn't this be in the kernel ?? (direct access to CIA1)
-		sei
-		lda  CIA1_TODHR			; (reading TODHR makes the CIA latch the
-		sta  bufHR				; current time)
-		ldy  CIA1_TODMIN
-		ldx  CIA1_TODSEC
-		lda  CIA1_TOD10
-		cli
-		sty  bufMIN
-		stx  bufSEC
-		sta  buf10
-#endif
 
 		ldx  #stdout
 		bit  begin_txt
@@ -263,13 +236,11 @@ putc:	sec
 
 		RELO_END ; no more code to relocate
 
-#ifdef X16
 rtc_moddesc:
 		.asc  "rtc"
 		.byte 2
 rtc_time_read:	.byte $4c,0,0		; (jmp, address is set by the kernel)
 rtc_time_write:	.byte $4c,0,0
-#endif
 
 begin_txt:
 		.text "time ",0

@@ -7,9 +7,9 @@ most of the applications work.
 Building and running
 --------------------
 
-  make MACHINE=x16 package
+  make package
 
-(use "make distclean" before changing to another MACHINE) creates
+creates
 
   pkg/x16disc/         everything that belongs on the disc
   pkg/lunix-x16.prg    the system itself (same as x16disc/AUTOBOOT.X16)

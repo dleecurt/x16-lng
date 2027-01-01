@@ -91,14 +91,9 @@
 #define tsp_swap    $80       ;// room for up to 128 bytes stack
 ;// ---------------------------------------------------------------------------
 
-#ifdef X16
 ;// the Commander X16 has ROM at $c000-$ffff
 # define lk_data1     $0400    ;// 2 pages
 # define lk_data2     $0600    ;// 1 page (+1 for the zeropage of the KERNAL)
-#else
-# define lk_data1     $c000
-# define lk_data2     $ff00
-#endif
 
 ;// system memory data - separate for each 64K of memory
 ;// (memory bank dependent)
@@ -158,13 +153,8 @@
 #  define larchf_scpu     %10000000 ;// flag for available SCPU hardware
 
 ;// this is not implemented, hence nonused
-#ifdef X16
 # define lk_timedive lk_data2+$f1
 # define lk_timedivm lk_data2+$f2
-#else
-# define lk_timedive $c2c0    ;// exponent of time dic
-# define lk_timedivm $c2e0    ;// mantisse of timediv
-#endif
 
 ;// ---------------------------------------------------------------------------
 ;// general assembler macros (could move into a seperate file)

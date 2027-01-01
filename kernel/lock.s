@@ -191,10 +191,6 @@ _sem_cleanup:
 		;; _alertoff:
 		sta  _irq_alertptr		;must be RTC alert
 
-#ifdef HAVE_CIA
-		lda  #4
-		sta  CIA1_ICR
-#endif
 
 	+	rts
 

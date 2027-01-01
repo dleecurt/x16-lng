@@ -1,15 +1,6 @@
 # -*- make -*-
 
-# List of modules
-ifneq "$(filter $(MACHINE),atari x16)" ""
-    MODULES=
-else
-    MODULES=$(addprefix modules/,sswiftlink sfifo64 rs232std swiftlink fifo64)
-endif
-
-#============== end of configurable section ============================
-
-.PHONY : all modules clean distclean
+.PHONY : all clean distclean
 
 export LUPO_INCLUDEPATH=../include
 VPATH=$(LUPO_INCLUDEPATH)
@@ -26,13 +17,13 @@ BOOT=boot.$(MACHINE)
 OBJ=init.o delay.o hook.o keyboard.o lock.o panic.o \
     schedule.o sleep.o suspend.o tasksw.o nmi.o console.o error.o \
     imemory.o addtask.o taskctrl.o signal.o smb.o environment.o \
-    fs.o fs_pipe.o fs_iec.o fs_ide64.o fs_cons.o fs_user.o fs_sys.o \
+    fs.o fs_pipe.o fs_iec.o fs_cons.o fs_user.o fs_sys.o \
     reloc.o kfunc_tab.o o65.o execute.o module.o misc.o
 
 # Boot-loader objects (for "boot.*")
 BOOTOBJ=bootstrap.o calib.o
 
-all : $(KERNEL) $(BOOT) ../include/jumptab.h modules
+all : $(KERNEL) $(BOOT) ../include/jumptab.h
 
 # Rules
 %.o : %.s ; luna -qOo $@ $< $(COMPFLAGS)
@@ -41,7 +32,6 @@ all : $(KERNEL) $(BOOT) ../include/jumptab.h modules
 # Additional dependencies
 $(OBJ)	    : $(KINCLUDES) Makefile
 $(BOOTOBJ)  : $(BINCLUDES) Makefile
-$(MODULES)  : system.h stdio.h jumptab.h Makefile
 console.o   : opt/*_console*.s
 keyboard.o  : $(MACHINE)/keyboard.s
 bootstrap.o : $(MACHINE)/reset.s $(MACHINE)/irqinit.s $(MACHINE)/reboot.s \
@@ -72,23 +62,10 @@ $(KERNEL) : $(OBJ)
 
 # Final step of creating the boot loader (linking all objects)
 
-ifeq "$(MACHINE)" "c64"
- START_ADDRESS=4096
-endif
-ifeq "$(MACHINE)" "c128"
- START_ADDRESS=4864
-endif
-ifeq "$(MACHINE)" "atari"
- START_ADDRESS=20480
-endif
-ifeq "$(MACHINE)" "x16"
- START_ADDRESS=4096
-endif
+START_ADDRESS=4096
 
 $(BOOT) : $(BOOTOBJ)
 	lld -o $@ -s $(START_ADDRESS) $^
-
-modules : $(MODULES)
 
 lng_kfunc.txt : *.s
 	relate $+ > $@
@@ -98,6 +75,5 @@ clean :
 
 distclean : clean
 	$(RM) ../include/config.h ../include/zp.h ../include/jumptab.h \
-	  ../include/ksym.h lunix.c* boot.c* lunix.atari boot.atari \
-	  lunix.x16 boot.x16 $(MODULES) \
+	  ../include/ksym.h lunix.x16 boot.x16 \
 	  globals.txt lng_kfunc.txt

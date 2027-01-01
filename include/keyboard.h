@@ -20,8 +20,5 @@
 #define	port_row CIA1_PRA ; selection of rows
 #define	port_col CIA1_PRB ; status of columns
 
-#ifdef C128
-# define port_row2 VIC_KEYREG
-#endif
 
 #endif

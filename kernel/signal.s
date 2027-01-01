@@ -49,34 +49,6 @@ _kill:	cpx  #32				; kill process X=ipid (exitcode $7f)
 		lda  #7
 		ldy  #tsp_stsize
 		sta  (tmpzp),y			; new stacksize is 7 (mem,y,x,a,sr,pcl,pch)
-#ifdef MMU_STACK
-		;; this is called from signal below, so I assume that IRQ is already disabled
-		;; (we'd be in deep shit if it wouldn't :-)
-
-		ldy MMU_P1L
-		stx MMU_P1L			; X=IPID (0..31)
-		tsx
-		stx tmpzp+2
-
-		ldx #$ff
-		txs
-		lda #>suicerrout
-		pha				; (1) PCh
-		lda #<suicerrout
-		pha				; (2) PCl
-		lda #50
-		pha				; (3) SR
-		lda #lerr_killed
-		pha				; (4) A
-		pha				; (5) X
-		pha				; (6) Y
-		lda #MEMCONF_USER
-		pha				; (7) memconf
-
-		ldx tmpzp+2			; restore stack config
-		txs
-		sty MMU_P1L
-#else
 		ldy  #256-7
 		lda  #MEMCONF_USER		; use default memory configuration
 		sta  (tmpzp),y
@@ -96,7 +68,6 @@ _kill:	cpx  #32				; kill process X=ipid (exitcode $7f)
 		lda  #>suicerrout
 		iny
 		sta  (tmpzp),y
-#endif
 		cli
 
 		lda  #0					; return A=0 (signal sent)
@@ -171,43 +142,6 @@ _raw_sendsignal:
 		beq  self_sig			; send signal to current process
 
 		;; send signal to foreign process
-#ifdef MMU_STACK
-
-		stx MMU_P1L			; X=target IPID (0..31)
-		tsx
-		stx tmpzp+2
-
-		ldy  #tsp_stsize
-		lda  (tmpzp),y			; enough space left on stack ?
-		clc				; fix new SP (we're adding 3 bytes)
-		adc #3
-		sta (tmpzp),y
-		eor #$ff
-		tax
-		inx				; pointer to last stack item
-		
-		ldy #0
--		lda $103,x			; move 3 bytes backwards
-		sta $100,x
-		inx
-		iny
-		cpy #4				; last 4 bytes on stack
-		bne -
-		
-		lda #50				; new SR
-		sta $100,x
-		lda _sig_lo			; new PCl
-		sta $101,x
-		lda _sig_hi			; new PCh
-		sta $102,x
-
-		;; restore stack configuration
-		ldx tmpzp+2
-		txs
-		lda lk_ipid			; current task's IPID
-		sta MMU_P1L
-		
-#else
 		ldy  #tsp_stsize
 		lda  (tmpzp),y			; enough space left on stack ?
 		eor  #$ff
@@ -249,7 +183,6 @@ _raw_sendsignal:
 		eor  #$ff
 		ldy  #tsp_stsize
 		sta  (tmpzp),y			; write new stacksize
-#endif
 		lda  #0					; load returncode 0 ('signal sent')
 		SKIP_WORD				; skip next instruction
 

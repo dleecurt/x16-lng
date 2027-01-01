@@ -34,7 +34,6 @@
 	+	ldx  userzp+1
 		jsr  lkf_free
 
-#ifdef X16
 		;; no CIA, calculate it from the system ticks (1/64s, 24bit,
 		;; overflow after 72.8h)
 		;; minutes = ticks/3840 = (ticks/256)/15, hours = minutes/60
@@ -89,33 +88,6 @@ show:
 		bit  begin_txt
 		jsr  lkf_strout
 		lda  bufHR
-#else
-		;; FIXME
-		;; shouldn't this be in the kernel ?? (direct access to CIA2)
-		sei
-		lda  CIA2_TODHR			; (reading TODHR makes the CIA latch the
-		sta  bufHR				; current time)
-		ldy  CIA2_TODMIN
-		ldx  CIA2_TODSEC
-		lda  CIA2_TOD10
-		cli
-		sty  bufMIN
-		stx  bufSEC
-		sta  buf10
-
-		ldx  #stdout
-		bit  begin_txt
-		jsr  lkf_strout
-
-		lda  bufHR
-		bpl  +
-		and  #$1f
-		clc
-		sed
-		adc  #$12
-		cld
-	+
-#endif
 		jsr  print_bcd
 		lda  #":"
 		jsr  putc

@@ -6,7 +6,8 @@ Escapecodes (ANSI compatible) implemented in keyboard/console module:
   $09 - <TAB> step to next tabulator (tab width is 4)
   $08 - <DEL> erase char before cursor
 
-  <ESC>D         - cursor down one line
+  <ESC>D         - cursor down one line (scrolls at the end of the region)
+  <ESC>M         - cursor up one line (scrolls at the top of the region)
   <ESC>[#y;#xH   - cursor positioning (#y, #x default to 0)
   <ESC>[2J       - clear screen
   <ESC>[K        - erase rest of line
@@ -20,10 +21,6 @@ Escapecodes (ANSI compatible) implemented in keyboard/console module:
 Compile option MULTIPLE_CONSOLES:
   fopen (on /console) or console_open returns valid fd, if there are
   virtual consoles left, else it returns an error (too many files)
-
-Compile option VDC_CONSOLE:
-  instead of "opt/vic_console.s" and "opt/vic_console_init.s" the files
-  "opt/vdc_console.s" and "opt/vdc_console_init.s" are choosen.
 
 Screen size:
   The screen size of the console is defined in console.h (size_x, size_y)

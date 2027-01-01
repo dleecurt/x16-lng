@@ -1,2 +1,15 @@
-
-#include "c64/stackin.s"
+		;; swap in stack
+		
+		;; not C128 or C128 with SCPU
+		ldx  #$ff
+		txs
+		ldy  #tsp_stsize
+		lda  (lk_tsp),y
+		tax
+		eor  #$ff
+		sta  _stll+1
+		
+_stll:	lda  .0,x
+		pha
+		dex
+		bne  _stll

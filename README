@@ -1,3 +1,15 @@
+LUnix NG for the Commander X16
+------------------------------
+
+ This is a port of LNG to the Commander X16 (emulator). Start with
+ kernel/x16/README, it describes how to build and use it.
+
+ The code for other machines (C64, C128, Atari) has been removed. It's still
+ in the original project, https://github.com/ytmytm/c64-lng, and in the
+ history of this repository (before stage 6). The rest of this file is the
+ README of the original, parts of it don't apply to the X16.
+
+
 This is the (new) development tree of LNG (LUnix next generation)
 I decided to rewrite it from scratch, because i don't want to use those
 old LUnix/LUnix0.8 stuff i've written years ago any more.

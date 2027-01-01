@@ -4,7 +4,7 @@ CC=gcc
 COMPFLAGS=-O6 -ansi -Wall -W -Wstrict-prototypes -Wshadow -Wmissing-declarations -Wmissing-prototypes -fomit-frame-pointer
 
 # list of applications
-APPS=luna lupo lld relate chkobj chklib mksfxpkg
+APPS=luna lupo lld relate chkobj chklib
 
 all : $(APPS)
 
