@@ -43,6 +43,13 @@ init:						; former called microshell
 		lda  #<pwd_default
 		ldy  pwd_addr+2
 		jsr  setenv			; PWD variable
+#ifdef HAVE_PATH
+path_addr:
+		bit  path_default
+		lda  #<path_default
+		ldy  path_addr+2
+		jsr  setenv			; PATH variable
+#endif
 
 		jsr  console_open
 		nop				; (need at least one working console)
@@ -295,6 +302,9 @@ appstruct2:
 ;;; strings
 
 pwd_default:	.text "PWD=/disk8",0
+#ifdef HAVE_PATH
+path_default:	.text "PATH=",HAVE_PATH,0
+#endif
 startup_txt:	.text $0a,"Init v0.1",$0a,0
 error_txt:	.text "? (l)oad command / e(x)it+reboot",$0a,0
 tmp_page:	.buf 1

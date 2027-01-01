@@ -3,4 +3,7 @@
 #;; lunix loads this at startup,
 #;; Commander X16 version
 #;;
+#;; realtime clock driver (needed by date and time)
+x16rtc &
+#;;
 echo "have a lot of fun!"

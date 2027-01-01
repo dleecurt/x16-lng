@@ -1,6 +1,7 @@
 	;; for emacs: -*- MODE: asm; tab-width: 4; -*-
 
 	;; time - print current time by reading the real time clock of CIA1
+	;;        (Commander X16: by using the rtc module)
 
 #include <system.h>
 #include <stdio.h>
@@ -75,6 +76,43 @@ set_time:
 	+	lda  bufHR
 		ldx  bufMIN
 		ldy  bufSEC
+#ifdef X16
+		jsr  get_rtc
+		lda  bufHR				; 01-12am/pm -> 00-23
+		and  #$7f
+		cmp  #$13
+		bcs  +
+		cmp  #$12
+		bne  ++
+		lda  #0
+		beq  ++
+	+	jmp  HowTo
+	+	bit  bufHR
+		bpl  +
+		sed
+		clc
+		adc  #$12
+		cld
+	+	sta  bufHR
+		lda  #0
+		sta  buf10
+	-	bit  bufHR
+		ldx  #<bufHR
+		ldy  [-]+2				; #>bufHR
+		jsr  rtc_time_write
+		lda  #0
+		rts
+
+		;; get access to the rtc module (exit with error, if there's none)
+get_rtc:
+		lda  #1
+	-	bit  rtc_moddesc
+		ldx  #<rtc_moddesc
+		ldy  [-]+2				; #>rtc_moddesc
+		jsr  lkf_get_moduleif
+		nop
+		rts
+#else
 		;; FIXME -> move into kernel or system dependent library
 		sei
 		sta  CIA1_TODHR
@@ -84,11 +122,33 @@ set_time:
 		sta  CIA1_TOD10
 		cli
 		rts
+#endif
 
 get_time:	
 		ldx  userzp+1
 		jsr  lkf_free
 
+#ifdef X16
+		jsr  get_rtc
+	-	bit  bufHR
+		ldx  #<bufHR
+		ldy  [-]+2				; #>bufHR
+		jsr  rtc_time_read
+		lda  bufHR				; 00-23 -> 01-12am/pm (bit 7)
+		cmp  #$12
+		bcc  +
+		sed
+		sbc  #$12				; (c=1)
+		cld
+		ora  #$80
+	+	tax
+		and  #$7f
+		bne  +
+		txa
+		ora  #$12
+		tax
+	+	stx  bufHR
+#else
 		;; FIXME
 		;; shouldn't this be in the kernel ?? (direct access to CIA1)
 		sei
@@ -101,6 +161,7 @@ get_time:
 		sty  bufMIN
 		stx  bufSEC
 		sta  buf10
+#endif
 
 		ldx  #stdout
 		bit  begin_txt
@@ -201,6 +262,14 @@ putc:	sec
 		rts
 
 		RELO_END ; no more code to relocate
+
+#ifdef X16
+rtc_moddesc:
+		.asc  "rtc"
+		.byte 2
+rtc_time_read:	.byte $4c,0,0		; (jmp, address is set by the kernel)
+rtc_time_write:	.byte $4c,0,0
+#endif
 
 begin_txt:
 		.text "time ",0

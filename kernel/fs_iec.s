@@ -12,6 +12,9 @@
 
 #ifndef HAVE_KERNAL_IEC
 # include MACHINE(iec.s)
+# define FILENAME_MAX 16
+#else
+# define FILENAME_MAX 24		; (room for a short path, see HAVE_PATH)
 #endif
 
 		.global fs_iec_fopen
@@ -319,7 +322,7 @@ fs_iec_fopen:
 		sta  filename,y
 		beq  +
 		iny
-		cpy  #16
+		cpy  #FILENAME_MAX
 		bne  -
 
 		;; add filename extension
@@ -886,7 +889,7 @@ _chdir:		lda  #67				; "c"
 		beq  +
 		iny
 		inx
-		cpy  #16
+		cpy  #FILENAME_MAX
 		bne  -
 	+	txa
 		tay
@@ -1289,7 +1292,7 @@ adrmap:		.byte 0,0,0,0, 0,0,0,0	; 8 possible sec-adrs per device (8..15)
 #ifdef HAVE_IDE64
 filename:		        .buf 40 ; buffer for name of file (16+",p,w")
 #else
-filename:		        .buf 20 ; buffer for name of file (16+",p,w")
+filename:		        .buf FILENAME_MAX+4 ; buffer for name of file (+",p,w")
 #endif
 ;filename_length:		.but 1	; length of filename
 

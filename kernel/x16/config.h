@@ -34,6 +34,16 @@
 #define HAVE_INITSCRIPT
 
 
+;// Search path for commands
+;// ------------------------
+;// If a program isn't found in the current directory, forkto tries again
+;// with the value of the environment variable PATH in front of the name
+;// (a single directory, not a list). This is the default, the root directory
+;// of the disc in the syntax of CMDR-DOS.
+
+#define HAVE_PATH "/disk8///:"
+
+
 ;// Misc stuff
 ;// ----------
 ;// always_szu may save some memory (around 265 bytes), but usually

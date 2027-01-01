@@ -15,10 +15,10 @@ LAPPS=amalloc date ciartc hextype smwrtc dcf77 ide64rtc
 # These need hardware that the Commander X16 doesn't have (or that isn't
 # supported yet)
 ifeq "$(MACHINE)" "x16"
- X16_SKIP=232echo 232term microterm getty sliptst slip ppp time uptime \
+ X16_SKIP=232echo 232term microterm getty sliptst slip ppp \
      ciartc smwrtc dcf77 ide64rtc
  APPS:=$(filter-out $(X16_SKIP),$(APPS))
- LAPPS:=$(filter-out $(X16_SKIP),$(LAPPS))
+ LAPPS:=$(filter-out $(X16_SKIP),$(LAPPS)) x16rtc
 endif
 
 all : $(APPS) $(LAPPS)

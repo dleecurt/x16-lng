@@ -34,6 +34,62 @@
 	+	ldx  userzp+1
 		jsr  lkf_free
 
+#ifdef X16
+		;; no CIA, calculate it from the system ticks (1/64s, 24bit,
+		;; overflow after 72.8h)
+		;; minutes = ticks/3840 = (ticks/256)/15, hours = minutes/60
+		sei
+		ldy  lk_systic+1
+		lda  lk_systic+2
+		cli
+		sty  bufMIN
+		sta  buf10
+		ldx  #15
+		jsr  div16
+		ldx  #60
+		jsr  div16				; A=minutes, bufMIN=hours
+		jsr  bin_to_bcd
+		pha
+		lda  bufMIN
+		jsr  bin_to_bcd
+		sta  bufHR
+		pla
+		sta  bufMIN
+		jmp  show
+
+		;; divide buf10(hi)/bufMIN(lo) by X, A=remainder
+div16:		stx  bufSEC
+		lda  #0
+		ldx  #16
+	-	asl  bufMIN
+		rol  buf10
+		rol  a
+		cmp  bufSEC
+		bcc  +
+		sbc  bufSEC
+		inc  bufMIN
+	+	dex
+		bne  -
+		rts
+
+bin_to_bcd:
+		tax
+		lda  #0
+		sed
+	-	dex
+		bmi  +
+		clc
+		adc  #1
+		jmp  -
+	+	cld
+		rts
+
+show:
+		ldx  #stdout
+		bit  begin_txt
+		jsr  lkf_strout
+		lda  bufHR
+#else
 		;; FIXME
 		;; shouldn't this be in the kernel ?? (direct access to CIA2)
 		sei
@@ -58,7 +114,9 @@
 		sed
 		adc  #$12
 		cld
-	+	jsr  print_bcd
+	+
+#endif
+		jsr  print_bcd
 		lda  #":"
 		jsr  putc
 		lda  bufMIN

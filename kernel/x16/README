@@ -16,11 +16,11 @@ Building and running
 
 Start the emulator with the directory as disc, LNG is started automatically:
 
-  x16emu -fsroot pkg/x16disc
+  x16emu -rtc -fsroot pkg/x16disc
 
 or, if the ROM is too old for AUTOBOOT.X16:
 
-  x16emu -fsroot pkg/x16disc -prg pkg/lunix-x16.prg -run
+  x16emu -rtc -fsroot pkg/x16disc -prg pkg/lunix-x16.prg -run
 
 To use a SD card (image) copy the contents of pkg/x16disc, including the
 hidden file .lunixrc, to its root directory.
@@ -34,13 +34,35 @@ Disc access
 /disk8 is the SD card or the HostFS of the emulator. Files and directories
 of 16 characters or less can be used.
 
-  - there is no search path, after "cd directory" the commands are not found
-    any longer. Use absolute names in CMDR-DOS syntax to start them from
-    the root directory: /disk8///:cd ..
+  - names with a path use the syntax of CMDR-DOS after "/disk8/":
+      /disk8///:name        root directory
+      /disk8///bin/:name    directory "bin" in the root directory
+    such a name must not be longer than 24 characters (without "/disk8/")
   - existing files are not overwritten (as on the C64), rm them first
   - only one directory can be read at the same time
   - written data is collected in blocks of 22 bytes, so the error message
     for a full disc might come a bit late
+
+Search path
+-----------
+
+Programs that are not in the current directory are searched in the directory
+given by the environment variable PATH (just one, not a list). Its value is
+put in front of the name, so it must end with ":". The default is the root
+directory, PATH=/disk8///: (HAVE_PATH in config.h). To change it:
+
+  env PATH=/disk8///bin/:
+
+This is only done for programs and the interpreter of a script, a script
+itself must be in the current directory.
+
+Clock
+-----
+
+"x16rtc &" (started by .lunixrc) is the driver for the battery backed clock.
+It is needed by "date" and "time". The emulator's clock only shows the right
+time if it is started with the option "-rtc". The timezone isn't saved.
+"uptime" counts system ticks and starts again from 0 after 72.8 hours.
 
 Keys
 ----
@@ -86,7 +108,7 @@ bus, so the CPU time will be wrong during such transfers.
 To do
 -----
 
-  - real time clock (time, uptime, date), RS232 (getty, microterm, slip, ppp).
+  - RS232 (getty, microterm, slip, ppp).
     See X16_SKIP in apps/Makefile for applications that are not built.
   - networking applications are built, but haven't been tested
   - beep, colors, joysticks, state of the shift keys (keyb_stat)

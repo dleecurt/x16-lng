@@ -26,6 +26,94 @@ _fopen_error:
 		tya
 		jmp  catcherr
 
+#ifdef HAVE_PATH
+		;; open "<value of PATH><filename>"
+		;; (called by forkto, address of struct is on the stack)
+		;; > c=0: X=fd
+		;; > c=1: A=error
+
+_path_open:
+		ldx  lk_ipid
+		ldy  #0
+		jsr  spalloc			; for the new filename
+		bcc  +
+		lda  #lerr_outofmem
+		rts
+
+	+	txa
+		pha
+		lda  #<txt_path
+		ldy  #>txt_path
+		jsr  getenv
+		beq  _path_none
+		sta  syszp
+		sty  syszp+1			; value of PATH
+		tsx
+		lda  $0101,x
+		sta  syszp+3
+		lda  #0
+		sta  syszp+2			; new filename
+		lda  $0104,x
+		sta  syszp+5
+		lda  $0105,x			; struct + 3 = filename
+		clc
+		adc  #3
+		sta  syszp+4
+		bcc  +
+		inc  syszp+5
+	+	ldy  #0
+		lda  (syszp+4),y
+		cmp  #"/"
+		beq  _path_none			; absolute filename
+
+	-	lda  (syszp),y
+		beq  +
+		sta  (syszp+2),y
+		iny
+		bpl  -					; (not more than 128 bytes)
+		bmi  _path_none
+	+	sty  syszp+2
+		ldy  #0
+	-	lda  (syszp+4),y
+		sta  (syszp+2),y
+		beq  +
+		iny
+		bpl  -					; (not more than 128 bytes)
+
+_path_none:
+		pla
+		tax
+		jsr  pfree
+		lda  #lerr_nosuchfile
+		sec
+		rts
+
+	+	pla
+		pha
+		tay
+		lda  #0
+		ldx  #fmode_ro
+		jsr  fopen
+		php
+		pha
+		txa
+		pha
+		tsx
+		lda  $0104,x
+		tax
+		jsr  pfree
+		pla
+		tax
+		pla
+		tay
+		plp
+		pla						; (doesn't change c)
+		tya
+		rts
+
+txt_path:	.text "PATH",0
+#endif
+
 		;; function: forkto
 		;; load and start a new process
 		;; < A/Y = address of structure:
@@ -52,6 +140,14 @@ forkto:
 	+	txa
 		ldx  #fmode_ro
 		jsr  fopen
+#ifdef HAVE_PATH
+		bcc  +
+		cmp  #lerr_nosuchfile
+		sec
+		bne  +
+		jsr  _path_open			; not in current directory, use PATH
+	+
+#endif
 		tay
 		bcs  _fopen_error
 
