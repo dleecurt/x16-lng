@@ -62,8 +62,8 @@ finished:
 filflg:
 		lda #0			; Self modified
 		beq HowTo
-
-		lda #0
+exitcode:
+		lda #0			; (self modified)
 		rts
 rm_file:
 		lda #1
@@ -99,16 +99,56 @@ intflg:
 tmpa:
 		lda #0		; Self modify
 		cmp #"y"
-		bne +
+		bne rm_next
 
 rm_file2:
-		lda ARGS
+		;; The DOS knows wildcards, too, but ignores upper/lower case and
+		;; directories. Too dangerous, so leave that to the shell.
+		ldy #0
+	-	lda (ARGS),y
+		beq +
+		cmp #"*"
+		beq wildcard
+		cmp #"?"
+		beq wildcard
+		iny
+		bne -
+
+	+	lda ARGS
 		ldy ARGS+1
 		ldx #fcmd_del
 		jsr fcmd
-		nop				; exit on error
-	+	ldy #0
+		bcc +
+
+		;; can't remove it, but try the other ones
+		jsr print_name
+		ldx #stderr
+		bit cant_txt
+		jsr lkf_strout
+	-	lda #1
+		sta exitcode+1
+	+
+rm_next:
+		ldy #0
 		jmp skip_param
+
+wildcard:
+		jsr print_name
+		ldx #stderr
+		bit wildcard_txt
+		jsr lkf_strout
+		jmp -
+
+print_name:
+		ldy #0
+	-	lda (ARGS),y
+		beq +
+		sec
+		ldx #stderr
+		jsr fputc
+		iny
+		bne -
+	+	rts
 
 HowTo:
 		ldx  #stderr
@@ -119,6 +159,12 @@ HowTo:
 		
 		.byte $02				; End Of Code - marker !
 		
+cant_txt:
+		.text ": can't remove"
+		.byte $0a,$00
+wildcard_txt:
+		.text ": not removed, wildcards are not supported here"
+		.byte $0a,$00
 howto_txt:
 		.text "Usage: rm [-i] file ..."
 		.byte $0a,$00

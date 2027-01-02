@@ -188,6 +188,12 @@ fs_iec_fopen:
 		iny
 		cpy  #FILENAME_MAX
 		bne  -
+		lda  (syszp),y
+		beq  +
+name_too_long:					; (cut off it might be another file)
+		jsr  leave_atomic
+		lda  #lerr_nosuchfile
+		jmp  catcherr
 
 		;; add filename extension
 		;;    ,p,r - for fmode_r (read only)
@@ -638,6 +644,15 @@ fs_iec_fcmd:
 	+	pha
 		stx  syszp+3
 		jsr  enter_atomic
+		ldy  #0
+	-	lda  (syszp),y
+		beq  +
+		iny
+		cpy  #FILENAME_MAX+1
+		bne  -
+		pla
+		jmp  name_too_long
+	+
 		jsr  disable_nmi
 		SPEED_1MHZ				; switch to 1MHz mode
 		jsr  close_channel
@@ -705,19 +720,34 @@ fs_iec_fopendir:
 		cpx  #16
 		bcs  --
 
+		;; only the current directory can be opened (empty name). The name
+		;; "=L" is for the long format of the DOS, this takes longer, but has
+		;; got the exact length and the date
 		ldy  #0
 		lda  (syszp),y
-		bne  -					; iec (1541) only has one directory
-
+		beq  +
+		cmp  #"="
+		bne  -
+	+
 		stx  syszp+3
 		jsr  enter_atomic
 
 		lda  #$80
 		sta  fopen_flags
+		lda  #fmode_ro
+		sta  syszp+2
 
 		lda  #"$"
 		sta  filename
-		lda  #1
+		ldy  #0
+	-	lda  (syszp),y
+		beq  +
+		iny
+		sta  filename,y
+		cpy  #3
+		bne  -
+	+	iny
+		tya
 		jmp  _raw_fopen
 
 		;; dir-structure for LNG (= lib6502 standard):
@@ -814,7 +844,7 @@ next_entry:
 		cmp  #$22
 		beq  +
 		ldy  byte_count
-		cpy  #12+16
+		cpy  #12+MAX_FILENAME
 		beq  -					; (too long, truncate)
 		sta  (syszp+2),y
 		inc  byte_count
@@ -838,17 +868,67 @@ next_entry:
 		lda  #%00000011			; length and permissions are valid
 		sta  (syszp+2),y
 		lda  byte
-		beq  +
+		beq  dir_line_end
 
-	-	jsr  dir_get_char		; skip rest of line
-		beq  +
+		jsr  dir_get_char		; 2nd and 3rd character of the type
+		beq  dir_line_end
+		jsr  dir_get_char
+		beq  dir_line_end
+		jsr  dir_get_char
+		beq  dir_line_end
 		cmp  #"<"
+		bne  +
+		jsr  dir_protected
+	+	jsr  dir_get_char
+		beq  dir_line_end
+
+		;; long format: " yyyy-mm-dd hh:mm:ss aa ssssssss "
+		;; (attributes and size are hexadecimal, the date may be missing)
+		cmp  #" "
+		bne  dir_attr
+		jsr  dir_get_dec		; century
+		cmp  #20				; (c=1: 20xx)
+		lda  #10
+		bcs  +
+		lda  #256-90
+	+	pha
+		jsr  dir_get_dec
+		sta  byte_count
+		pla
+		clc
+		adc  byte_count			; years since 1990
+		ldy  #6
+	-	sta  (syszp+2),y
+		iny
+		sty  dir_index
+		cpy  #12
+		beq  +
+		jsr  dir_get_char		; skip "-", " " or ":"
+		jsr  dir_get_dec
+		ldy  dir_index
 		bne  -
-		ldy  #1
-		lda  (syszp+2),y
-		and  #%11111101			; write protected
+	+	ldy  #0
+		lda  #%00000111			; date is valid, too
 		sta  (syszp+2),y
+		jsr  dir_get_char
+		jsr  dir_get_char
+dir_attr:
+		jsr  dir_hex
+		and  #1
+		beq  +
+		jsr  dir_protected
+	+	jsr  dir_get_char
+		ldy  #5
+	-	sty  dir_index
+		jsr  dir_get_hex
+		ldy  dir_index
+		sta  (syszp+2),y
+		dey
+		cpy  #1
 		bne  -
+	-	jsr  dir_get_char		; skip rest of line
+		bne  -
+dir_line_end:
 	+	jmp  leave_all
 
 to_readdir_eof:
@@ -856,6 +936,50 @@ to_readdir_eof:
 		lda  #iecstatus_eof
 		sta  (syszp),y
 		jmp  readdir_eof
+
+dir_protected:
+		ldy  #1
+		lda  (syszp+2),y
+		and  #%11111101
+		sta  (syszp+2),y
+		rts
+
+		;; get a number, two digits
+dir_get_dec:
+		jsr  dir_get_hex
+		pha
+		lsr  a
+		lsr  a
+		lsr  a
+		lsr  a
+		sta  byte_count
+		asl  a
+		adc  byte_count
+		asl  a
+		sta  byte_count			; 6*tens
+		pla
+		sec
+		sbc  byte_count
+		rts
+
+dir_get_hex:
+		jsr  dir_get_char
+dir_hex:						; (A=first digit)
+		jsr  +
+		asl  a
+		asl  a
+		asl  a
+		asl  a
+		sta  byte_count
+		jsr  dir_get_char
+		jsr  +
+		ora  byte_count
+		rts
+	+	cmp  #"A"
+		bcc  +
+		adc  #8					; (c=1)
+	+	and  #$0f
+		rts
 
 dir_skip_bytes:					; skip 4 bytes
 		jsr  +
@@ -918,6 +1042,7 @@ cbm2unix:
 ;;; ZEROpage: fopen_flags 1
 ;ch_state:	.byte 0	; state of channel (idle/listen/talk)
 dir_open:	.byte 0			; channel 0 is in use
+dir_index:	.byte 0
 adrmap:		.byte 0,0,0,0, 0,0,0,0	; 8 possible sec-adrs per device (8..15)
 
 ;ch_secadr:	.buf 1	; secondary address

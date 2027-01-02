@@ -120,7 +120,7 @@ proc_slsh:
 		ldy #0
 		sty OCTAL
 		lda (ARGS),y
-		beq finished
+		beq arg_end
 		sta TMPA
 		cmp #"^"
 		beq doit
@@ -167,7 +167,16 @@ next:
 		ldy #0
 		lda (ARGS),y
 		bne disp_args
-		jmp finished
+arg_end:
+		dec ARGC
+		beq finished
+		lda #" "
+		jsr disp_char
+		inc ARGS		; next argument
+		ldy #0
+		lda (ARGS),y
+		bne disp_args
+		beq arg_end
 
 read_oct:
 	-	asl OCTAL		; Multiply number by 8
@@ -186,6 +195,8 @@ read_oct:
 	+	sta TMPA
 		lda OCTAL
 		jsr disp_char
+		lda TMPA
+		beq arg_end
 		jmp proc_slsh
 
 disp_char:
@@ -213,7 +224,7 @@ scrnwid:
 		.byte $02		; End Of Code - marker !
 
 usage:
-		.text "Usage: echo [-nE] [string]"
+		.text "Usage: echo [-nE] [string ...]"
 		.byte $0a,$00
 		
 end_of_code:

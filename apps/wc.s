@@ -16,42 +16,111 @@
 		lines equ userzp+4
 		wflag equ userzp+6
 		hlp   equ userzp+7
+		args  equ userzp+9
+		argc  equ userzp+11
 		
 		;; wc counts chars, words and lines
 
+		lda  userzp+1
+		pha
 		lda  userzp
-		cmp  #1					; no further arguments accepted
-		beq  go
+		pha
+		lda  #12
+		jsr  lkf_set_zpsize
+		pla
+		sta  argc
+		pla
+		sta  args+1
 
-		cmp  #2
-		beq  +
-		jmp  HowTo
+		ldx  #5
+		lda  #0
+		sta  args
+	-	sta  total,x
+		dex
+		bpl  -
 
-		;; open file
-	+	ldx  #stdin
+		dec  argc
+		bne  files
+		jsr  count				; no arguments, read stdin
+		lda  #$0a
+		jsr  putc
+		lda  #0
+		rts
+
+files:
+		lda  argc
+		sta  nfiles
+		ldx  #stdin
 		jsr  fclose				; close old stdin-channel
 		nop
+file_loop:
 		ldy  #0
-		sty  userzp
-	-	iny
-		lda  (userzp),y
-		bne  -
+	-	lda  (args),y			; next argument
+		beq  +
 		iny
-		tya
-		ldy  userzp+1
+		bne  -
+	+	tya
+		sec						; (+1)
+		adc  args
+		sta  args
+
+		ldy  args+1
 		ldx  #fmode_ro
 		jsr  fopen
 		nop						; will use old stdin-channel, as it is the
 								; first available fd
+		jsr  count
+		ldx  #stdin
+		jsr  fclose
+		nop
 
-go:		ldx  userzp+1			; free unused argument memory
-		jsr  lkf_free
+		ldy  #0
+	-	lda  (args),y
+		beq  +
+		jsr  putc
+		iny
+		bne  -
+	+	lda  #$0a
+		jsr  putc
 
-		lda  #9
-		jsr  lkf_set_zpsize
+		ldx  #0					; sum
+		ldy  #3
+		clc
+	-	lda  total,x
+		adc  chars,x
+		sta  total,x
+		inx
+		lda  total,x
+		adc  chars,x
+		sta  total,x
+		inx
+		clc
+		dey
+		bne  -
+
+		dec  argc
+		bne  file_loop
+
+		lda  nfiles
+		cmp  #2
+		bcc  +
+		ldx  #5
+	-	lda  total,x
+		sta  chars,x
+		dex
+		bpl  -
+		jsr  print_report
+		ldx  #stdout
+		bit  txt_total
+		jsr  lkf_strout
+	+	lda  #0					; return with exitcode=0
+		rts
+
+		;; count stdin and print result
+count:
 		lda  #0
 		ldx  #6
-	-	sta  userzp,x
+	-	sta  chars,x
 		dex
 		bpl  -
 
@@ -95,7 +164,12 @@ loop_end:
 		jmp  lkf_suicerrout
 
 loop_end2:
-		;; print report
+		bit  wflag				; (last word without newline)
+		bpl  print_report
+		inc  words
+		bne  print_report
+		inc  words+1
+print_report:
 		ldx  lines
 		ldy  lines+1
 		jsr  print_decimal
@@ -104,12 +178,8 @@ loop_end2:
 		jsr  print_decimal
 		ldx  chars
 		ldy  chars+1
-		jsr  print_decimal
-		lda  #$0a
-		jsr  putc
-		lda  #0					; return with exitcode=0
-		rts
-		
+		;; (falls through)
+
 print_decimal:
 		stx  hlp
 		sty  hlp+1
@@ -151,25 +221,17 @@ putc:	sec						; forced (non blocking)
 		ldx  wflag
 		rts
 			
-HowTo:
-		ldx  #stderr
-		bit  HowTo_txt
-		jsr  lkf_strout
-		nop
-		lda  #1
-		rts
-
 		RELO_END ; no more code to relocate
 				
-HowTo_txt:
-		;;    "0123456789012345678901234567890123456789"
-		.text "Usage: wc [file]"
-		.byte $0a
-		.text "  Counts chars, words and lines (16bit)"
+txt_total:
+		.text "total"
 		.byte $0a,$00
 
 d_tab_lo: .byte <1, <10, <100, <1000, <10000
 d_tab_hi: .byte >1, >10, >100, >1000, >10000
+
+total:	.buf 6
+nfiles:	.buf 1
 
 end_of_code:
 

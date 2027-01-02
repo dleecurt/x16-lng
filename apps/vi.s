@@ -244,6 +244,11 @@ main_key:
 		MOVW(cur,cur0)
 
 		lda  key
+		cmp  #$7f				; DEL = x
+		bne  main_key2
+		lda  #"x"
+		sta  key
+main_key2:
 		cmp  #"d"
 		beq  to_operator
 		cmp  #"c"
@@ -792,10 +797,16 @@ ins_loop:
 		beq  ins_leave
 		cmp  #8
 		beq  ins_backspace
+		cmp  #$7f
+		beq  ins_delete
 		cmp  #10
 		beq  ins_char
 		cmp  #9
 		beq  ins_char
+		cmp  #$13				; HOME, END
+		beq  ins_arrow
+		cmp  #$05
+		beq  ins_arrow
 		cmp  #32
 		bcc  ins_loop
 		cmp  #$81
@@ -828,6 +839,30 @@ ins_bs1:
 		lda  #0
 		sta  len+1
 		jsr  close_gap
+		jmp  ins_loop
+
+		;; delete the character under the cursor (this starts a new change)
+ins_delete:
+		MOVW(cur,pos)
+		ldx  #1
+		ldy  #0
+		lda  (cur),y
+		cmp  #10
+		bne  ins_del1
+		MOVW(cur,pp)			; (not the newline at the end of the text)
+		INCW(pp)
+		jsr  at_end
+		bcs  ins_loop
+		ldx  #2
+ins_del1:
+		stx  ins_dirty
+		lda  #1
+		sta  len
+		lda  #0
+		sta  len+1
+		jsr  delete_range
+		lda  ins_dirty
+		jsr  set_dirty
 		jmp  ins_loop
 
 ins_arrow:
@@ -870,6 +905,10 @@ do_motion:
 		stx  mtype
 		cmp  #"0"
 		beq  m_bol
+		cmp  #$13				; HOME
+		beq  m_bol
+		cmp  #$05				; END
+		beq  m_eol
 		cmp  #"^"
 		beq  m_first_nonblank
 		cmp  #"$"
@@ -2649,6 +2688,7 @@ gcol:		.byte 0
 llen:		.byte 0
 wclass:		.byte 0
 ichar:		.byte 0
+ins_dirty:	.byte 0
 digits:		.byte 0
 cset1:		.byte 0
 ilen:		.word 0

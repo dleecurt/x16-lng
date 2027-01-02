@@ -6,18 +6,24 @@
 <title>ls</title>
 </head>
 <body>
-usage: ls [-al] [directory|file]
+usage: ls [-alh] [file|dir ...]
 
-<p>Ls - lists contents of directories. If no arguments are
-submitted, ls opens the current working directory (or root of
-current working device). It first tries to open the named
-directory, if that fails it assumes the argument is a filename.</p>
+<p>Lists the current directory, or just the given files. Names may contain
+"*" (any characters) and "?" (one character).</p>
 
-<p>-l  Print directory in long form (mode, date, filename)</p>
+<pre>
+-l  long format: permissions, size in bytes, date, name
+-h  with -l: size in K or M
+-a  all files, don't hide names beginning with "."
+</pre>
 
-<p>-a  Print all filenames, don't hide filename beginning with "."</p>
+<p>Only the current directory can be listed, use cd to go to another one.
+Names with more than 24 characters are cut, such files can't be opened with
+LNG.</p>
+
+<p>If there are too many files for the shell, then let ls do the search:<br>
+ls "*.html"</p>
 
 <p>Coauthor: Brendan Burns</p>
-</body>
-</html>
 
+</body></html>

@@ -5,45 +5,43 @@
 <meta name="generator" content="HTML Tidy, see www.w3.org" />
 <title>Sh</title>
 <body>
-Usage: sh
+usage: sh [-srv] [file]
 
-<p>Sh is the standard command shell for LUnix. The shell reads
-from standard input and interprets the incoming stream line
-wise.</p>
+<p>Sh is the standard command shell for LUnix. It reads from standard input
+(or a file) and runs the commands line by line.</p>
 
-<p>
-Input format:<br>
-command [parm1 [parm2 ... ]<br>
-Command is either a builtin command or matches the name of
-a executable that can be found in the current directory/drive.
-</p>
+<pre>
+command [argument ...]
+command ! command      the output of the first is the input of the second
+command &amp;              run in the background
+# text                 comment
+"text"                 argument with spaces or special characters
+exit                   leave the shell
+</pre>
 
-<p>
-Builtin features and commands:<br>
-exit - exit the current shell<br>
-Prints a warning message if there are running child processes left.
-Calling exit a second time (or pressing CTRL+d) overrides the
-waring message and forces the shell to exit immediately.
-</p>
+<p>A command is searched in the current directory and in the directory given
+by PATH (see env). If there are running child processes, exit has to be entered
+twice.</p>
 
-<p>
-History feature:<br>
-The shell has a 256 byte buffer to store old commandlines. By pressing
-the cursor up and down keys you can browse through the old commandlines.
-Such a recovered old commandline can be activated, edited just if it
-was typed in manually. The history function only stores a commandline,
-if it is different from the last one remembered.
-</p>
+<p>Wildcards: "*" stands for any characters and "?" for a single one. The
+argument is replaced by the names of all matching files in the current
+directory. Hidden files (".name") only match, if the "." is given. If nothing
+matches or if the names need more than about 250 characters, then the command
+isn't started.</p>
 
-<p>
-Command completion:<br>
-A way to search the buffered commandlines. Just type the first few 
-characters, than press TAB (commodore key). The shell will try to
-guess the command or argument by comparing the given charcters to
-the commandline history. If a unique match (even a partly match) is
-found, the command will be competed to that extend. If no match
-is found, nothing happens.
-</p>
+<pre>
+cursor left/right      move
+Home, End              to the beginning, end (CTRL+a, CTRL+e)
+Backspace, Del         delete character before, at the cursor
+CTRL+u  CTRL+k         delete everything before, behind the cursor
+CTRL+c                 cancel the line
+CTRL+l                 clear the screen
+cursor up/down         older and newer commands (256 bytes are stored)
+TAB                    complete the name of a file. If there are several, then
+                       TAB again shows a list
+</pre>
+
+<p>The emulator uses some CTRL keys itself (CTRL+a, CTRL+d...), start it with
+-noemucmdkeys if you need them.</p>
 
 </body></html>
-

@@ -26,7 +26,7 @@ _keymap:
 		.byte $0d,$0a			; return
 		.byte $8d,$0a			; shift+return
 		.byte $14,$08			; backspace
-		.byte $19,$08			; delete
+		.byte $19,$7f			; delete (the character under the cursor)
 		.byte $91,$81			; cursor up
 		.byte $11,$82			; cursor down
 		.byte $1d,$83			; cursor right
@@ -89,9 +89,11 @@ _kernal_done:
 		lda  _modifiers
 		and  #4
 		bne  +					; CTRL is pressed
-		cpx  #$04
-		beq  _ignore			; "end" would be end of file
-		ldx  #$06				; page down = CTRL+f
+		cpx  #$02
+		beq  _pgdn
+		ldx  #$05				; end = CTRL+e
+		SKIP_WORD
+_pgdn:	ldx  #$06				; page down = CTRL+f
 	+	txa
 
 	+	cmp  #$85
@@ -111,7 +113,6 @@ _kernal_done:
 		bpl  -
 		cmp  #$80				; ignore keys without ASCII code
 		bcc  ++
-_ignore:
 		rts
 
 	+	lda  _keymap+1,x

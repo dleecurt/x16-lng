@@ -32,7 +32,7 @@ Disc access
 -----------
 
 /disk8 is the SD card or the HostFS of the emulator. Files and directories
-of 16 characters or less can be used.
+with names of 24 characters or less can be used.
 
   - names with a path use the syntax of CMDR-DOS after "/disk8/":
       /disk8///:name        root directory
@@ -84,6 +84,17 @@ color codes are ignored.
 
 Character 7 beeps (command "beep"). This uses voice 15 of the PSG.
 
+Shell
+-----
+
+The commandline can be edited (cursor keys, Home, End, Del), cursor up/down gets
+older commands and TAB completes the names of files. Wildcards work with all
+commands, eg. "cat *.txt". See help/sh.html for details.
+
+The emulator uses some CTRL keys itself: CTRL+d removes the SD card (!), CTRL+a
+attaches it again, CTRL+f is full screen, CTRL+r is reset, CTRL+v inserts the
+clipboard. To use them in LNG start it with the option -noemucmdkeys.
+
 Editor
 ------
 
@@ -91,10 +102,11 @@ Editor
 
 This is a small vi, see help/vi.html for the list of commands. In short: "i"
 to start typing, ESC to stop, ":wq" and return to save and quit, ":q!" to quit
-without saving. Files of up to 12k can be edited.
+without saving. Files of up to 11k can be edited.
 
-PgUp and PgDn are the same as CTRL+b and CTRL+f for programs. Scrolling down by
-one line is <ESC>M, scrolling up is <ESC>D.
+For programs PgUp and PgDn are the same as CTRL+b and CTRL+f, Home is $13, End is
+CTRL+e and Del is $7f. Scrolling down by one line is <ESC>M, scrolling up is
+<ESC>D.
 
 Memory map
 ----------

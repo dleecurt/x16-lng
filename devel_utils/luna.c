@@ -1431,7 +1431,8 @@ void writebef(int opcode, int bef_atp, int par, int flags, int lab)
         if (final_pass) error("relative jump out of range");
         return; }
       if (final_pass) { 
-        if (tmp==256) warning("relative jump out of range");
+        /* (far jumps are no problem, so don't mention them in quiet mode) */
+        if (tmp==256) { if (!quiet_mode) warning("relative jump out of range"); }
         else warning("conditional jump to external"); }
       putbyte(opcode^32,fl_resolved,0);
       putbyte(3,fl_resolved,0);

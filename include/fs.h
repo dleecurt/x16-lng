@@ -59,5 +59,5 @@
 #define fsuser_fclose 3
 #endif
 
-#define DIRSTRUCT_LEN 29 ; max size of dirstruct (including filename)
-#define MAX_FILENAME  17 ; max length of filename (not incl. 0 termination)
+#define DIRSTRUCT_LEN 38 ; max size of dirstruct (including filename)
+#define MAX_FILENAME  25 ; max length of filename (not incl. 0 termination)
