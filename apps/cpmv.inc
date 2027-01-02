@@ -15,6 +15,7 @@
 		pth    equ userzp+4		; (see path.inc)
 		src    equ userzp+6		; fd
 		dst    equ userzp+7		; fd
+		blk    equ userzp+8		; parameters of fread and fwrite (cp only)
 
 		PATHLEN equ 100
 
@@ -33,8 +34,24 @@
 		.byte >(end_of_code-start_of_code+255)
 		.byte >start_of_code
 
+#ifdef MOVE
 		lda  #8
 		jsr  lkf_set_zpsize
+#else
+		lda  #15
+		jsr  lkf_set_zpsize
+
+		lda  #16				; get a large buffer, if possible
+	-	sta  bufpages
+		jsr  lkf_palloc
+		bcc  +
+		lsr  bufpages
+		lda  bufpages
+		bne  -
+		lda  #lerr_outofmem
+		jmp  lkf_suicerrout
+	+	stx  bufpage
+#endif
 
 		ldy  #0
 		ldx  args				; (argc)
@@ -289,13 +306,25 @@ copy_exists:
 	+	stx  dst
 
 copy_loop:
-		ldx  src
-		sec
-		jsr  fgetc
+		jsr  init_block
+		lda  bufpages
+		sta  blk+4
+		lda  src
+		ldx  #blk
+		jsr  fread
 		bcs  copy_end
-		ldx  dst
-		sec
-		jsr  fputc
+		sec						; number of bytes that have been read
+		lda  #0
+		sbc  blk+3
+		tay
+		lda  bufpages
+		sbc  blk+4
+		jsr  init_block
+		sty  blk+3
+		sta  blk+4
+		lda  dst
+		ldx  #blk
+		jsr  fwrite
 		bcc  copy_loop
 copy_failed:
 		ldx  dst
@@ -314,6 +343,15 @@ copy_end:
 		ldx  src
 		jsr  fclose
 		jmp  next_file
+
+init_block:
+		ldx  #0
+		stx  blk
+		stx  blk+2				; (own memory)
+		stx  blk+3
+		ldx  bufpage
+		stx  blk+1
+		rts
 
 open_dest:
 		lda  dest_ref
@@ -437,6 +475,8 @@ howto_txt:
 		.byte $0a,$00
 #endif
 
+bufpage:	.buf 1
+bufpages:	.buf 1
 force:		.byte 0
 exitcode:	.byte 0
 to_dir:		.byte 0

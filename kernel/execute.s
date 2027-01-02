@@ -447,46 +447,31 @@ _not_script:
 
 _lng_load:
 		cli
-		ldy #2			; as if 2 magic bytes were already there
-		ldx syszp+7
 #endif
-	-	jsr  fgetc		; (szu won't help, syszp gets lost during fgetc!)
-		sei
-		sta  syszp+2
-		pla			; start address (hi)
-		pha			; start address (hi)
-		sta  syszp+1
+		lda  #0					; rest of the first page
+		pha						; (no RAM bank)
+		lda  #1
+		pha						; (1 page)
+		tsx
+		lda  $103,x
+		pha						; (start address)
+		lda  $104,x
+		tax						; fd
 		lda  #0
-		sta  syszp
-		bcs  _ioerr
-		lda  syszp+2
-		sta  (syszp),y
-		cli
-		iny
-		bne  -
-		beq  +
-
-_ioerr:	lda  syszp+2		; error code
-		cmp  #lerr_eof
-		beq +
-		pha
-		cli
+		jsr  prg_load			; > syszp+5=low byte of end, 0 if full
+		tax
 		pla
-		jmp _load_error
-	+
-#ifndef ALWAYS_SZU
-		ldx  lk_ipid
-		lda  lk_tstatus,x
-		ora  #tstatus_szu
-		sta  lk_tstatus,x
-#endif
-		cli
-
+		sta  syszp+1
+		pla
+		pla
+		txa
+		bcc  +
+		jmp  _load_error
+	+	lda  #0
+		sta  syszp
+		ldy  syszp+5
 		sty  syszp+6
-		tya
 		beq  +
-
-		lda  #0
 	-	sta  (syszp),y			; zero rest of page
 		iny
 		bne  -
@@ -550,79 +535,66 @@ _got_mem:
 		ldy  syszp+6
 		bne  _loaded			; already loaded all ?
 
-		;; load rest of tasks code
-		;; (syszp gets lost during fgetc, so everything is on the stack:
-		;;  current page, start, number of pages, bank, fd)
+		;; load rest of the program
+		;; (on the stack: start, number of pages, bank, fd)
 
-		clc
-		adc  #1
-		pha
-_rest_page:
 		tsx
-		sec
-		lda  $101,x
-		sbc  $102,x
-		cmp  $103,x				; c=1: no more pages
-		lda  $105,x
-		tax						; fd
-		bcs  _rest_full
-
-_rest_loop:
-		jsr  fgetc				; (X,Y unchanged)
-		bcs  _rest_end
-		sei
-		sta  syszp+2
-		stx  syszp+3
-		tsx
-		lda  $101,x
-		sta  syszp+1
-		lda  #0
-		sta  syszp
-		lda  0
-		sta  syszp+4
 		lda  $104,x
-		beq  +
-		sta  0
-	+	lda  syszp+2
-		sta  (syszp),y
-		lda  syszp+4
-		sta  0
-		ldx  syszp+3
-		cli
-		iny
-		bne  _rest_loop
-		pla
-		clc
-		adc  #1
+		tax						; fd
+		lda  #1
+		jsr  prg_load			; > syszp+5/6=end, syszp+7=status
+		bcs  _rest_error
+		lda  syszp+5
 		pha
-		jmp  _rest_page
-
-_rest_full:						; nothing more may follow
+		lda  syszp+6
+		pha
+		lda  syszp+7
+		bne  _rest_eof			; (end of file)
+		tsx						; memory is full, nothing more may follow
+		lda  $106,x
+		tax
 		jsr  fgetc
-		bcs  _rest_end
+		tay
 		lda  #lerr_illcode
-
-_rest_end:						; A=error code of fgetc
+		bcc  _rest_fail
+		tya
 		cmp  #lerr_eof
-		bne  _rest_error
+		beq  _rest_eof
+_rest_fail:
+		tax						; (error)
+		pla
+		pla
+		txa
+		jmp  _rest_error
 
 		;; clear the rest. (so if the file isn't complete, then the relocator
 		;; will not find the end of the code)
+_rest_eof:
+#ifndef ALWAYS_SZU
+		ldy  lk_ipid
+		sei
+		lda  lk_tstatus,y			; (fgetc released syszp buffer)
+		ora  #tstatus_szu
+		sta  lk_tstatus,y
+		cli
+#endif
+		pla
+		sta  syszp+1
+		pla
+		tay
+		lda  #0
+		sta  syszp
 _rest_clear:
 		tsx
 		sec
-		lda  $101,x
-		sbc  $102,x
-		cmp  $103,x
-		bcs  _rest_ok			; done
+		lda  syszp+1
+		sbc  $101,x
+		cmp  $102,x
+		bcs  _loaded			; done
 		sei
-		lda  $101,x
-		sta  syszp+1
-		lda  #0
-		sta  syszp
 		lda  0
 		sta  syszp+4
-		lda  $104,x
+		lda  $103,x
 		beq  +
 		sta  0
 	+	lda  #0
@@ -632,17 +604,10 @@ _rest_clear:
 		lda  syszp+4
 		sta  0
 		cli
-		pla
-		clc
-		adc  #1
-		pha
+		inc  syszp+1
 		jmp  _rest_clear
 
 _rest_error:
-		tay
-		pla
-		tya
-
 		;; free everything
 		pha						; (error, start, pages, bank, fd)
 		tsx
@@ -663,10 +628,6 @@ _rest_error:
 		pla
 		tya
 		jmp  _close_error
-
-_rest_ok:
-		pla
-		jmp  _loaded
 
 _exe_error:
 		cli

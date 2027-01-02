@@ -27,13 +27,23 @@ ARGS	equ userzp
 ARGC	equ userzp+2
 tmpa	equ userzp+3
 fh		equ userzp+4
+blk		equ userzp+5		; parameters of fread and fwrite (7 bytes)
+pos		equ userzp+12		; next character in the buffer
+left	equ userzp+14		; number of characters left
+
+BUFPAGES equ 8
 
 LINEMAX	equ	80
 
 ; Get more zero page
 
-		lda #5
+		lda #16
 		jsr lkf_set_zpsize
+
+		lda #BUFPAGES
+		jsr lkf_palloc
+		nop				; exit on error
+		stx bufpage
 
 ; Get terminal width, console doesn't autoscroll yet
 ; (only for consoles, files and pipes get the data unchanged)
@@ -132,11 +142,67 @@ disp_file:
 disp_fh:
 		lda #0			; Column
 		sta column+1
+		lda #0
+		sta left
+		sta left+1
 next:
-		sec
-		ldx fh
-		jsr fgetc
+		lda left
+		ora left+1
+		bne next_char
+
+		; Read next part of the file
+
+		jsr init_block
+		lda #BUFPAGES
+		sta blk+4
+		lda fh
+		ldx #blk
+		jsr fread
 		bcs got_err
+		sec
+		lda #0
+		sbc blk+3
+		sta left
+		lda #BUFPAGES
+		sbc blk+4
+		sta left+1
+
+		; Nothing to change, then write it at once
+
+		lda linelen+1
+		ora show_end+1
+		ora show_tab+1
+		ora show_ctrl+1
+		bne to_screen
+		jsr init_block
+		lda left
+		sta blk+3
+		lda left+1
+		sta blk+4
+		lda #stdout
+		ldx #blk
+		jsr fwrite
+		nop				; exit on error
+		lda #0
+		sta left
+		sta left+1
+		beq next
+to_screen:
+		lda #0
+		sta pos
+		lda bufpage
+		sta pos+1
+next_char:
+		lda left
+		bne +
+		dec left+1
+	+	dec left
+		ldy #0
+		lda (pos),y
+		inc pos
+		bne +
+		inc pos+1
+	+
 
 		; Check for set flags and handle them here
 
@@ -198,6 +264,15 @@ got_err:
 		nop
 		rts
 
+init_block:
+		lda #0
+		sta blk
+		sta blk+2		; (own memory)
+		sta blk+3
+		lda bufpage
+		sta blk+1
+		rts
+
 disp_char:
 		cmp #$0a		; Displaying a linefeed?
 		bne +
@@ -225,6 +300,8 @@ linelen:
 	+	rts
 
 		.byte $02		; End Of Code - marker !
+
+bufpage:	.buf 1
 		
 usage:
 		.text "Usage: cat [-etv] [file] ..."

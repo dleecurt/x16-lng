@@ -16,8 +16,11 @@
 
 		tee_argv equ userzp
 		tee_file equ userzp+2
+		blk      equ userzp+3	; parameters of fread and fwrite (7 bytes)
 
-		lda #3					; allocate 3 bytes of zeropage
+		BUFPAGES equ 4
+
+		lda #10					; allocate 10 bytes of zeropage
 		jsr lkf_set_zpsize			; (2 is default)
 		
 		ldx #stdout				; write to stdout if no argument
@@ -51,16 +54,43 @@
 	+	stx tee_file
 		
 tee_fread:
-		sec
-		ldx #stdin
-		jsr fgetc
-		bcs tee_ferror
-			
-		sec					 
-		ldx tee_file
-		jsr fputc
+		lda #BUFPAGES
+		jsr lkf_palloc
 		nop						; exit on error
-		jmp tee_fread
+		stx bufpage
+tee_loop:
+		jsr init_block
+		lda #BUFPAGES
+		sta blk+4
+		lda #stdin
+		ldx #blk
+		jsr fread
+		bcs tee_ferror
+
+		sec						; number of bytes
+		lda #0
+		sbc blk+3
+		tay
+		lda #BUFPAGES
+		sbc blk+4
+		tax
+		jsr init_block
+		sty blk+3
+		stx blk+4
+		lda tee_file
+		ldx #blk
+		jsr fwrite
+		nop						; exit on error
+		jmp tee_loop
+
+init_block:
+		lda #0
+		sta blk
+		sta blk+2				; (own memory)
+		sta blk+3
+		lda bufpage
+		sta blk+1
+		rts
 
 tee_ferror:	
 		cmp #lerr_eof
@@ -82,6 +112,7 @@ tee_help:
 
 		RELO_END ; no more code to relocate
 		
+bufpage:	.buf 1
 tee_helptext:
 		.text "Usage: tee [file]"
 		.byte $0a,$00

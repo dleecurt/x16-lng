@@ -1,3 +1,18 @@
+Commander X16
+=============
+
+- wc counts only up to 65535 characters, words or lines
+- "buf" keeps everything in memory, about 24k. With more data it ends with an
+  error
+- CPU times in "ps" are wrong, if the serial bus is used
+- "uptime" starts again from 0 after 72.8 hours
+- vi: the position of the cursor after "u" may differ from the original vi
+
+
+LUnix NG (original list)
+========================
+(entries for other machines don't apply here, cd works now)
+
 (to-fix-list)
 - Mixed TCP/ICMP traffic sometimes causes the machine to hang
 

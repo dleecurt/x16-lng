@@ -2,6 +2,8 @@
 #include <kerrors.h>
 #include <stdio.h>
 
+		BUFPAGES equ 8
+
 		start_of_code equ $1000
 
 		.org start_of_code
@@ -18,6 +20,9 @@
 		hlp   equ userzp+7
 		args  equ userzp+9
 		argc  equ userzp+11
+		blk   equ userzp+12		; parameters of fread (7 bytes)
+		pos   equ userzp+19		; next character
+		left  equ userzp+21		; number of characters left
 		
 		;; wc counts chars, words and lines
 
@@ -25,12 +30,17 @@
 		pha
 		lda  userzp
 		pha
-		lda  #12
+		lda  #23
 		jsr  lkf_set_zpsize
 		pla
 		sta  argc
 		pla
 		sta  args+1
+
+		lda  #BUFPAGES
+		jsr  lkf_palloc
+		nop						; exit on error
+		stx  bufpage
 
 		ldx  #5
 		lda  #0
@@ -124,10 +134,43 @@ count:
 		dex
 		bpl  -
 
-loop:	ldx  #stdin
-		sec
-		jsr  lkf_fgetc
+		sta  left
+		sta  left+1
+
+loop:	lda  left
+		ora  left+1
+		bne  next_char
+		sta  blk
+		sta  blk+2
+		sta  blk+3
+		sta  pos
+		lda  bufpage
+		sta  blk+1
+		sta  pos+1
+		lda  #BUFPAGES
+		sta  blk+4
+		lda  #stdin
+		ldx  #blk
+		jsr  fread
 		bcs  loop_end
+		sec
+		lda  #0
+		sbc  blk+3
+		sta  left
+		lda  #BUFPAGES
+		sbc  blk+4
+		sta  left+1
+next_char:
+		lda  left
+		bne  +
+		dec  left+1
+	+	dec  left
+		ldy  #0
+		lda  (pos),y
+		inc  pos
+		bne  +
+		inc  pos+1
+	+
 		inc  chars
 		bne  +
 		inc  chars+1
@@ -232,6 +275,7 @@ d_tab_hi: .byte >1, >10, >100, >1000, >10000
 
 total:	.buf 6
 nfiles:	.buf 1
+bufpage: .buf 1
 
 end_of_code:
 

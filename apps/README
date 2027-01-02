@@ -41,3 +41,25 @@ Compiling the applications using ca65:
 
  For more rules and information about writing ca65 apps read comments and
  code in "skeleton.ca65.s"
+
+Notes for the Commander X16:
+======================================
+
+ - Programs are built by "make package" in the top directory. To add one, put
+   its name into the list APPS in the Makefile there and in apps/Makefile. A
+   help page (help/name.html) is found automatically.
+
+ - A program and its memory should fit into 8K, then everything is in its own
+   RAM bank. lkf_palloc takes memory from there first. For more data use
+   lkf_bank_alloc and lkf_bank_copy.
+
+ - If your program contains a module, an interrupt handler or a stream
+   (ufd_open), then use LNG_VERSION_RES in the header.
+
+ - Use fread and fwrite instead of fgetc and fputc to read and write files,
+   that's many times faster. wc.s is a simple example.
+
+ - Programs that access lk_... variables outside of the zeropage (for example
+   lk_memown) must be compiled with the header files of this repository.
+
+ See kernel/x16/README for details.

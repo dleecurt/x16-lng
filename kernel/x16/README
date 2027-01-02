@@ -1,8 +1,8 @@
 LNG for the Commander X16
 =========================
 
-Status: boots, 6 consoles (80x60), keyboard, disc access (/disk8), shell and
-most of the applications work.
+This file describes the parts that are special for this machine. Start with
+README.md in the top directory, it explains how to build and use the system.
 
 Building and running
 --------------------
@@ -44,11 +44,33 @@ got its own one. "." and ".." can be used everywhere.
     together. If there are more, LNG waits up to 5 seconds and then reports
     "too many files". Directories are read into memory and scripts of up to 4k
     as well, so they only count for a short time.
-  - written data is collected in blocks of 22 bytes, so the error message
-    for a full disc might come a bit late
+  - single bytes are collected in blocks of 22 bytes before they are written,
+    so the error message for a full disc might come a bit late
 
 The DOS always stays in the root directory, see dos_root in fs_iec.s.
 AUTOBOOT.X16, .lunixrc and the applications belong there.
+
+Reading and writing blocks
+--------------------------
+
+fgetc and fputc need several hundred CPU cycles for every byte. Use these
+functions for larger amounts of data:
+
+  lkf_fread    < A=fileno, X=address of 5 bytes in the zeropage
+  lkf_fwrite     +0 address of memory, +2 RAM bank (0: the one of the process),
+                 +3 number of bytes
+               > c=1: error (A), c=0: address and number are updated
+
+fread may return less than wanted, "number" is what is missing. But there's at
+least one byte, otherwise it returns with an error (lerr_eof at the end of the
+file). fwrite always writes everything or returns with an error. A block in the
+window for RAM banks must not exceed $c000. Both work with all kinds of streams.
+For files they call MACPTR and MCIOUT of the KERNAL, up to 512 bytes at once.
+Interrupts are disabled meanwhile. For pipes and consoles they use fgetc and
+fputc.
+
+See apps/wc.s for a simple example and load_file in apps/vi.s for one that reads
+directly into other RAM banks.
 
 Search path
 -----------
@@ -188,5 +210,6 @@ To do
 
   - RS232 (getty, microterm, slip, ppp).
     See X16_SKIP in apps/Makefile for applications that are not built.
-  - networking applications are built, but haven't been tested
+  - TCP/IP works with the loopback driver (loop). There's no driver for a
+    connection to other computers yet
   - joysticks, state of the shift keys (keyb_stat)

@@ -21,6 +21,7 @@ ARGC	 equ userzp+2
 fd_stdin equ userzp+3
 pat      equ userzp+4	; pattern (see expand)
 pth      equ userzp+4	; (see path.inc)
+blk      equ userzp+6	; parameters of fread (7 bytes)
 
 MAXCMD   equ 240		; max length of a commandline
 PATHLEN  equ 80
@@ -38,7 +39,7 @@ SCRPAGES equ 16			; this much of a script is read into memory
 
 		; Get more zero page
 
-		lda #6
+		lda #13
 		jsr lkf_set_zpsize
 
 		ldx #stdin
@@ -270,20 +271,26 @@ ls_page:
 		txa
 		sta  scr_tab,y
 		inc  scr_pages
-ls_byte:
-		ldx  fd_stdin
-		sec
-		jsr  fgetc
+		stx  blk+1
+		lda  #0
+		sta  blk
+		sta  blk+2				; (own memory)
+		sta  blk+3
+		lda  #1
+		sta  blk+4
+ls_block:
+		lda  fd_stdin
+		ldx  #blk
+		jsr  fread
 		bcs  ls_eof
-		ldy  #0
-		sta  (pat),y
-		inc  pat
-		bne  ls_byte
+		lda  blk+3
+		ora  blk+4
+		bne  ls_block
 		beq  ls_page
 ls_eof:
 		cmp  #lerr_eof
 		bne  ls_error
-		lda  pat
+		lda  blk				; number of bytes in this page
 		sta  scr_end
 		jsr  close_file
 		lda  #$ff
@@ -837,11 +844,25 @@ killedrdy:
 		ldx  #stderr       ; print error message
 		bit  kiltext
 		jsr  lkf_strout
+		jsr  echo_on
 		pla
 		jsr  hexout
 		lda  #$0a
 		jsr  putc
+		jsr  echo_restore
 		jmp  cmd_done  ; and return to prompt
+
+		;; messages must be complete in scripts, too (see putc)
+echo_on:
+		lda  options
+		sta  saved_options
+		and  #$ff-SHOPT_NOECHO
+		sta  options
+		rts
+echo_restore:
+		lda  saved_options
+		sta  options
+		rts
 
 hexout:
 		pha
@@ -1234,6 +1255,7 @@ scan_childs:
 		sta  hlp
 		lda  wait_struct+6		; PID hi
 		sta  hlp+1
+		jsr  echo_on
 		jsr  decout
 		ldx  #stdout
 		bit  child_message_txt
@@ -1243,6 +1265,7 @@ scan_childs:
 		jsr  hexout
 		lda  #$0a
 		jsr  putc
+		jsr  echo_restore
 
 	+	lda  wait_struct+5
 		cmp  lastPID
@@ -2008,6 +2031,7 @@ redir_op:	.buf 1
 scr_pos:	.buf 2	; script in memory: next character
 scr_end:	.buf 2	;                   end
 scr_pages:	.buf 1
+saved_options:	.buf 1
 scr_tab:	.buf SCRPAGES
 candidate:	.buf MAX_FILENAME+1
 pattern:	.buf PATHLEN

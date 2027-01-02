@@ -1,3 +1,80 @@
+Commander X16 (this repository)
+===============================
+
+Stage 9 (Jan 2 2027)
+--------------------
+added: kernel functions fread and fwrite, they transfer whole blocks
+changed: programs, cp, cat, wc, tee, buf, vi and scripts use them. Copying
+       50000 bytes takes 3 seconds instead of 39 on a SD card, less than one
+       instead of 13 in the folder of the emulator. Starting a program is at
+       least four times faster
+changed: directories are read faster
+fixed: the shell didn't print numbers in messages while running a script
+changed: new README.md, the old one is README.original. Updated documentation
+
+Stage 8 (Jan 1 2027)
+--------------------
+added: every process has got a RAM bank of its own (8K)
+added: kernel functions bank_alloc, bank_free, bank_copy
+added: LNG_VERSION_RES for programs that are used by other processes
+changed: vi can edit files of up to about 55k (RAM banks)
+changed: meminfo and ps show the RAM banks
+fixed: incomplete programs are refused instead of crashing the system
+fixed: memory and file were lost, if a program couldn't be loaded
+fixed: programs with a size of exactly n*256 bytes couldn't be loaded
+fixed: process numbers greater than 99 in messages of the shell
+
+Stage 7 (Jan 1 2027)
+--------------------
+added: directories, paths with "." and "..", a current directory per process
+added: mv, mkdir, rmdir
+added: shell: "<", ">", ">>", built-in cd, wildcards and TAB with paths
+changed: cp takes several files and a directory, ls lists other directories
+changed: names of up to 39 characters
+fixed: directory listings on a SD card with other disc accesses in between
+fixed: programs could be loaded wrongly with more than 4 open files (SD card)
+fixed: errors while closing a file (disc full) got lost
+fixed: cat and echo inserted newlines into files and pipes
+fixed: absolute paths that cross a page boundary in memory (all machines)
+changed: help supports <pre>
+
+Stage 6 (Jan 1 2027)
+--------------------
+removed: code for C64, C128, Atari and Apple
+added: shell: editing of the command line, TAB completion, wildcards
+added: ls: size in bytes, date, several files, wildcards
+changed: echo and wc take several arguments
+
+Stage 5 (Jan 1 2027)
+--------------------
+added: vi
+fixed: two tasks that opened files at the same time could get each other's
+       file (all machines)
+fixed: reading an empty file was an I/O error
+
+Stage 4 (Jan 1 2027)
+--------------------
+added: ANSI colors, command color, beep
+
+Stage 3 (Jan 1 2027)
+--------------------
+added: search path for programs (PATH)
+added: x16rtc, driver for the real time clock
+
+Stage 2 (Dec 31 2026)
+---------------------
+added: disc access through the KERNAL, shell and applications, make package
+fixed: fopen and fcmd lost the mode or command with relative names (all
+       machines)
+
+Stage 1 (Dec 31 2026)
+---------------------
+added: kernel for the Commander X16 with VERA console and keyboard
+
+
+LUnix NG (original)
+===================
+
 from 0.21 to 0.22
 -----------------
 added: error message in date command when date string is wrong (DD)

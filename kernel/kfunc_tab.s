@@ -74,3 +74,5 @@ kfunc_tab:
 	.word bank_alloc
 	.word bank_free
 	.word bank_copy
+	.word fread
+	.word fwrite

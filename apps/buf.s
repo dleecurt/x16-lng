@@ -15,7 +15,9 @@
 		.byte >(end_of_code-start_of_code+255)
 		.byte >start_of_code
 
-		lda  #3
+		blk equ userzp+3		; parameters of fread and fwrite (7 bytes)
+
+		lda  #10
 		jsr  lkf_set_zpsize
 		
 		lda  userzp
@@ -45,13 +47,19 @@ read_loop:
 		ldy  num_pages
 		sta  pages,y
 		inc  num_pages
-		ldy  #0
-		ldx  #stdin
-	-	sec						; (blocking fgetc)
-		jsr  fgetc
+		lda  #0
+		sta  blk
+		sta  blk+2				; (own memory)
+		sta  blk+3
+		stx  blk+1
+		lda  #1
+		sta  blk+4
+	-	lda  #stdin
+		ldx  #blk
+		jsr  fread
 		bcs  read_loop_end
-		sta  (userzp),y
-		iny
+		lda  blk+3
+		ora  blk+4
 		bne  -
 		beq  read_loop
 
@@ -60,7 +68,8 @@ read_loop_end:
 		beq  +
 		jmp lkf_suicerrout
 
-	+	sty  userzp+2
+	+	lda  blk				; number of bytes in the last page
+		sta  userzp+2
 		ldx  #stdin
 		jsr  fclose
 		ldy  #0
@@ -73,30 +82,36 @@ write_loop:
 		stx  cur_page
 		cpx  num_pages
 		beq  write_last_page
-		ldx  #stdout
-	-	lda  (userzp),y
-		sec
-		jsr  fputc
-		nop
-		iny
-		bne  -
-		beq  write_loop			; (always jump)
+		lda  #0
+		ldx  #1
+		jsr  write_block
+		jmp  write_loop
 
 write_last_page:
-		ldx  #stdout
-	-	cpy  userzp+2
+		lda  userzp+2
 		beq  write_loop_end
-		lda  (userzp),y
-		sec
-		jsr  fputc
-		nop
-		iny
-		bne  -
+		ldx  #0
+		jsr  write_block
 
 write_loop_end:
 		lda  #0
 		rts						; exit(0)
 		
+		;; write A+256*X bytes
+write_block:
+		sta  blk+3
+		stx  blk+4
+		lda  #0
+		sta  blk
+		sta  blk+2
+		lda  userzp+1
+		sta  blk+1
+		lda  #stdout
+		ldx  #blk
+		jsr  fwrite
+		nop
+		rts
+
 		RELO_END ; no more code to relocate
 
 num_pages:		.byte 0

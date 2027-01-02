@@ -1,54 +1,43 @@
 Small Kernel-Guide
 ==================
 
-(updated May 9 1999 - LNG version 0.09pre2)
+(Written for LNG version 0.09 on the C64. The addresses, memory map and the
+parts about memory have been updated for the Commander X16, Jan 2 2027)
 
-
+See x16/README for disc access, RAM banks and the KERNAL of the X16.
 
 
 Memory Map
 ==========
 
-The current memory map (which will certainly change) looks like this:
-
-	$0000-$00ff	Zeropage
-	
-			$02-$14 Kernel ZP (see "system.h" for details)
+	$0000		number of RAM bank at $a000, part of a task's context
+	$0001		number of ROM bank
+	$0002-$007f	zeropage of the kernel
+			$02-$0e system variables (see "system.h" for details)
 			$60-$67 IRQ-ZP
 			$68-$6f NMI-ZP
 			$70-$77 TMP-ZP
 			$78-$7f SYS-ZP
-			$80-$df user ZP
-		
-	$0100-$01ff	Processor stack
+	$0080-$00bf	user ZP (swapped with the one of the KERNAL, $80-$a8)
+	$0100-$01ff	processor stack
 
-	$0200-$1fff	30 dynamic assigned memory pages
-	($0400-$07ff	used for console screen)
-        ($0800-$0bff    used for 2nd console screen)
-	
-	$2000-$47ff	10k reserved for kernel (position and size will change!)
-	
-	$4800-$bfff	120 dynamic assigned memory pages
-	
-	$c000-$c3ff	Kernel data (see "system.h for details, will change)
-	
-	$c400-$feff	59 dynamic assigned memory pages
-	
-	($d000-$dfff	IO-area, when in kernel context)
-	
-	$ff00-$ffff	hardware related system vectors (IRQ, NMI, RESET)
-			(rest unused, why ??)
-                        (had been used for a jumptable of system vectors,
-                         this jumptable is gone with version 0.16)
-			
-	
-	>> lunix ... 209 pages free (53504 bytes)
-	
-	The initial memory-map is defined in "c64/initmemmap.s" and
-	"c64/io_map.s".
-	
-	
-	
+	$0200-$03ff	used by the KERNAL of the X16
+	$0400-$06ff	kernel data (see "system.h")
+	$0780-$07ff	buffers to swap the zeropage of the KERNAL
+
+	$0800-$1fff	dynamic assigned memory pages
+	$2000-...	kernel (about 16k)
+	...  -$9eff	dynamic assigned memory pages
+
+	$9f00-$9fff	IO-area
+	$a000-$bfff	RAM bank of the current task, dynamic assigned memory
+	$c000-$ffff	ROM
+
+	The command "meminfo" shows how much of it is free. The initial memory-map
+	is defined in "x16/initmemmap.s" and "x16/io_map.s".
+
+
+
 Kernel data structures
 ======================
 
@@ -133,14 +122,14 @@ lk_systic ($09):
   system jiffie counter (24 bit)
   Incremented every 1/64 s.
     
-lk_sleepipid ($12):
+lk_sleepipid ($0c):
   IPID of task to wakeup next (see lk_sleepcnt, lkf_sleep)
   
-lk_cycletime ($13):
+lk_cycletime ($0d):
   sum of lk_tslice of all running tasks
   round trip time of the round robin scheduler (see lk_tslice).
   
-lk_cyclefactor ($14):
+lk_cyclefactor ($0e):
   shows how lk_tslice is calculated from each tasks priority (see lk_tslice).
   Is a kind of measure for the systems load.
   
@@ -215,7 +204,7 @@ There are various zeropare areas for temporary usage:
 Other kernel data:
 ------------------
 
-lk_memnxt ($c000-$c0ff) 256 bytes
+lk_memnxt ($0400-$04ff) 256 bytes
 
  1 byte for each internal memory page storing a pointer to the next page in a
  page chain. (page chains are used to build objects with a size of more than
@@ -224,9 +213,13 @@ lk_memnxt ($c000-$c0ff) 256 bytes
  
  The "lkf_free" system call resets all affected pointers to $01. ($01 would 
  point to the CPU stack, which makes no sense)
+
+ The entries $a0-$bf (RAM bank) of lk_memnxt and lk_memown are different for
+ every task. They only belong to the current one while taskswitching is locked
+ and after a call of "win_sync" (see bank.s). Applications should not use them.
  
  
-lk_memown ($c100-$c1ff) 256 bytes
+lk_memown ($0500-$05ff) 256 bytes
 
  1 byte for each internal memory page storing the owner of the page.
  For normal data pages, the owner is equal to the IPID of the owning task.
@@ -238,14 +231,14 @@ lk_memown ($c100-$c1ff) 256 bytes
    memown_none ($ff) - no owner (unused page)
    
 
-lk_memmap ($c280-$c29f) 32 bytes
+lk_memmap ($0685-$06a4) 32 bytes
 
  1 bit for each internal memory page.
  Every 1 corresponds to a free internal page. (MSB first)
  This bitmap is searched by all the memory allocation routines (internal RAM).
  
  
-lk_semmap ($c2a0-$c2a4) 5 bytes (40 bits)
+lk_semmap ($06e5-$06e9) 5 bytes (40 bits)
 
  1 bit for each system semaphore.
  Every 1 marks a used system resource (MSB first). Defined semaphores:
@@ -254,7 +247,9 @@ lk_semmap ($c2a0-$c2a4) 5 bytes (40 bits)
    lsem_irq3 (2)  -  IRQ slot 3
    lsem_alert (3) -  Realtime clock alert
    lsem_nmi (4)   -  NMI
-   lsem_iec (5)   -  access to the IEC serial bus
+   lsem_iec (5)   -  access to the disc
+   lsem_o65 (6)   -  loader for .o65 programs
+   lsem_path (7)  -  buffer for path names
  
  There are special kernel functions to register a IRQ/Alert or NMI handler.
  (lkf_hook_irq, lkf_hook_alert, lkf_hook_nmi) To unregister you have to call
@@ -262,7 +257,7 @@ lk_semmap ($c2a0-$c2a4) 5 bytes (40 bits)
  (system semaphores are released automatically, when terminating a task)
  
    
-lk_nmidiscnt ($c2a5)
+lk_nmidiscnt ($06ea)
 
  Counts processes that have disabled NMI events.
  Since NMI is non maskable by hardware (but must be masked sometime), there
@@ -273,7 +268,7 @@ lk_nmidiscnt ($c2a5)
                     enabled by default)
 
 
-lk_taskcnt ($c2a6) 16 bit
+lk_taskcnt ($06eb) 16 bit
 
  Counts number of tasks (actually this will be the PID of next gernerated task).
  
@@ -286,7 +281,7 @@ lk_timedive / lk_timedivm
 Per task data
 -------------
 
-lk_tstatus[0..31] ($c200-$c21f)
+lk_tstatus[0..31] ($0605-$0624)
 
  Status information for each task:
  
@@ -311,13 +306,13 @@ lk_tstatus[0..31] ($c200-$c21f)
   If status is all zero, it means this cpu slot is unused.
 	    
 	    
-lk_tnextt[0..31] ($c220-$c23f)
+lk_tnextt[0..31] ($0625-$0644)
 
  Number (=IPID) of the next task that will be on CPU. 
  (for the round robin scheduler)
  
  
-lk_tslice[0..31] ($c240-$c25f)
+lk_tslice[0..31] ($0645-$0664)
 
  Number if jiffies the current task stays on CPU before the system switches to 
  the next running task. The scheduler tries to keep the round trip (sum 
@@ -352,7 +347,7 @@ lk_tslice[0..31] ($c240-$c25f)
 	      Round trip time is 1+4+4+4+8 = 21 jiffies =~ 21/64 sec.
 
 
-lk_ttsp[0..31] ($c260-$c27f)
+lk_ttsp[0..31] ($0665-$0684)
 
  Hi byte of the task's super page, that holds additional per task data.
  
@@ -444,7 +439,7 @@ tsp_signal_vec (TSP + $0c) 8*2 byte (8 signal vectors)
      stop-key, user break
 
 
-tsp_pdmajor/tsp_pdminor (TSP + $25/$26)
+tsp_pdmajor/tsp_pdminor (TSP + $29/$2a)
 
  Current working device (major/minor), comparable to the current working
  directory known in UNIX or MSDOS systems.
@@ -460,22 +455,22 @@ tsp_ftab (TSP + $1d) MAX_FILES (8) bytes
    2 (STDERR) stream for standard error output
    
 
-tsp_pid (TSP + $27) 2 bytes
+tsp_pid (TSP + $25) 2 bytes
 
  PID of current task (lo/hi).
  
  
-tsp_ippid (TSP + $29)
+tsp_ippid (TSP + $27)
 
  IPID (internal process ID) of parent task.
  
  
-tsp_stsize (TSP + $2a)
+tsp_stsize (TSP + $28)
 
  Size of the current task's CPU stack on last taskswitch.
  
  
-tsp_syszp (TSP + $70-$77)
+tsp_syszp (TSP + $78-$7f)
 
  Copy of the task's system zeropage area (if tstatus_szu was set in lk_tstatus
  on last taskswitch).
@@ -501,6 +496,9 @@ Memory:
           pages for larger parts of internal memory)
   1 bit - in a bitmap that reflects which pages are in use and which are
           available.
+  Memory for the current task is taken from its own RAM bank, if possible. Use
+  "no I/O" mode (bit 7 of Y) of "spalloc" and "mpalloc" for memory that other
+  tasks have to access, too.
   There are 2 (3) kernel functions for allocating internal memory. The simples
   is used to alloca a single page. "spalloc" scans the internal address space
   beginning with page 254 downwards until a free page is found. "mpalloc" 
@@ -575,10 +573,13 @@ LUnix native executable format
 All LNG binaries start with some magic bytes:
 
  FF FE   .byte >LNG_MAGIC, <LNG_MAGIC
- 00 08   .byte >LNG_VERSION, >LNG_VERSION
+ 00 16   .byte >LNG_VERSION, <LNG_VERSION
 
 LNG_MAGIC and hi-byte of LNG_VERSION must fit exactly to the kernel, while
 lo-byte of LNG_VERSION must not be greater than that one of the kernel.
+Programs with code or data that is used by other tasks or by interrupts (modules,
+interrupt handlers...) must use LNG_VERSION_RES instead (80 16), then they don't
+get a RAM bank of their own.
 These magic bytes are followed by a single byte holding the number of pages
 to system has to allocate before loading and executing the code.
 The last byte of the header holds the hi-byte of the address for which the

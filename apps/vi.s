@@ -184,6 +184,11 @@ no_name:
 		jsr  lkf_fgetdevice
 		sty  input_major
 
+		lda  #1
+		jsr  lkf_palloc
+		nop						; exit on error
+		stx  vpage
+
 		;; get memory for the text, up to 7 RAM banks
 
 		ldy  #0
@@ -1857,24 +1862,6 @@ cache_ref equ *-2
 		ldy  lpy
 		rts
 
-		;; write cache to page A of the text
-store_page:
-		sta  cpage
-		jsr  map_page
-		sta  bp+4
-		sty  bp+5
-		lda  cache_ref
-		sta  bp
-		lda  cache_ref+1
-		sta  bp+1
-		lda  #0
-		sta  bp+2
-		sta  bp+3
-		sta  bp+6
-		ldx  #bp
-		clc
-		jmp  lkf_bank_copy
-
 		;; make room for len bytes at pos (c=1: not enough memory)
 open_gap:
 		ADDW(tend,len,dptr)
@@ -2671,30 +2658,45 @@ name_ref equ *-2
 		bcs  load_err
 		stx  fd
 
-load1:	ldx  fd
+		;; read directly into the RAM banks (8K each)
+load1:	lda  tend+1
+		sta  tbase
+		jsr  set_block
+		clc
+		lda  tbase
+		adc  #$20
+		cmp  bend+1
+		lda  #$20
+		bcc  load1b
+		lda  #$1e				; last bank, leave some bytes free
+load1b:	sta  bp+4
+load1c:	lda  fd
+		ldx  #bp
+		jsr  fread
+		bcs  load2
+		lda  bp
+		sta  tend
+		lda  bp+1
+		sec
+		sbc  #$a0
+		clc
+		adc  tbase
+		sta  tend+1
+		lda  bp+3
+		ora  bp+4
+		bne  load1c
+		clc
+		lda  tbase
+		adc  #$20
+		cmp  bend+1
+		bcc  load1
+		ldx  fd					; no space left, must be the end
 		sec
 		jsr  fgetc
-		bcs  load2
-		pha
-		ldx  tend+1				; leave at least 256 bytes free
-		inx
-		inx
-		cpx  bend+1
-		bcs  load_toobig
-		ldy  tend
-		pla
-		sta  cache,y
-		inc  tend
-		bne  load1
-		lda  tend+1
-		jsr  store_page
-		inc  tend+1
-		jmp  load1
+		bcc  load_toobig
 
 load2:	cmp  #lerr_eof
 		bne  load_fail
-		lda  tend+1
-		jsr  store_page			; (last page isn't full)
 		ldx  fd
 		jsr  fclose
 
@@ -2726,7 +2728,6 @@ load_fail:
 		jmp  lkf_suicerrout
 
 load_toobig:
-		pla
 		ldx  #stderr
 		bit  txt_toobig
 		jsr  lkf_strout
@@ -2795,16 +2796,34 @@ save5:	lda  sname_ref
 
 save6:	stx  fd
 		SAY(txt_saving)
-		MOVW(buf,pp)
-save7:	jsr  get_pp
-		ldx  fd
+		lda  #0
+save7:	sta  tbase
+		jsr  set_block
+		lda  tend				; number of bytes in this bank
+		sta  bp+3
+		lda  tend+1
 		sec
-		jsr  fputc
+		sbc  tbase
+		sta  bp+4
+		cmp  #$20
+		bcc  save7b
+		lda  #0
+		sta  bp+3
+		lda  #$20
+		sta  bp+4
+save7b:	lda  bp+3
+		ora  bp+4
+		beq  save7c
+		lda  fd
+		ldx  #bp
+		jsr  fwrite
 		bcs  save_close_err
-		INCW(pp)
-		jsr  at_end
+		lda  tbase
+		adc  #$20				; (c=0)
+		cmp  tend+1
 		bcc  save7
-		ldx  fd
+		beq  save7
+save7c:	ldx  fd
 		jsr  fclose
 
 		;; Data is written delayed, so this is the only way to make sure,
@@ -2815,19 +2834,49 @@ save7:	jsr  get_pp
 		jsr  fopen
 		bcs  save_err
 		stx  fd
-		MOVW(buf,pp)
-save8:	ldx  fd
-		sec
-		jsr  fgetc
+		lda  #0
+		sta  qq
+save8:	sta  tbase				; compare page by page
+		ldx  #0
+		stx  bp
+		stx  bp+2
+		stx  bp+3
+		inx
+		stx  bp+4
+		cmp  tend+1
+		bne  save8b
+		dec  bp+4
+		lda  tend
+		beq  save8e
+		sta  bp+3
+save8b:	lda  bp+3
+		sta  clin_cmp
+		lda  vpage
+		sta  bp+1
+		sta  qq+1
+save8c:	lda  fd
+		ldx  #bp
+		jsr  fread
 		bcs  save_close_err
-		sta  mchar
-		jsr  get_pp
-		cmp  mchar
+		lda  bp+3
+		ora  bp+4
+		bne  save8c
+		lda  tbase
+		jsr  load_page
+		ldy  #0
+save8d:	lda  (qq),y
+		cmp  cache,y
 		bne  save_verify
-		INCW(pp)
-		jsr  at_end
+		iny
+		cpy  clin_cmp
+		bne  save8d
+		ldx  tbase
+		inx
+		txa
+		cpx  tend+1
 		bcc  save8
-		ldx  fd
+		beq  save8
+save8e:	ldx  fd
 		jsr  fclose
 
 		jsr  clear_status
@@ -2870,6 +2919,16 @@ save_err:
 		and  #$0f
 		jsr  print_nibble
 		sec
+		rts
+
+		;; parameters to read or write page A of the text
+set_block:
+		jsr  map_page
+		sta  bp+1
+		sty  bp+2
+		lda  #0
+		sta  bp
+		sta  bp+3
 		rts
 
 print_nibble:
@@ -2944,6 +3003,8 @@ own_file:	.byte 0
 retry:		.byte 0
 input_major:	.byte 0
 banks:		.buf 8				; RAM banks with the text
+vpage:		.byte 0				; page to compare a file
+tbase:		.byte 0				; current page, while loading or saving
 cpage:		.byte $ff			; page of the text, that is in the cache
 csize:		.byte 0
 sbyte:		.byte 0

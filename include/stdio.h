@@ -20,5 +20,7 @@
 #define fcmd   lkf_fcmd
 #define fopendir lkf_fopendir
 #define freaddir lkf_freaddir
+#define fread lkf_fread
+#define fwrite lkf_fwrite
 
 #endif

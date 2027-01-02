@@ -19,6 +19,9 @@
 		.global fs_iec_fputc
 		.global fs_iec_fcmd
 		.global fs_iec_freaddir
+		.global fs_iec_fread
+		.global fs_iec_fwrite
+		.global prg_load
 
 		.global enter_atomic
 		.global leave_atomic
@@ -539,6 +542,239 @@ fs_iec_fputc:
 		lda  syszp+5
 		jmp  io_return
 
+
+		;; iec_fread, iec_fwrite
+		;; transfer a block
+		;; < syszp=SMB, syszp+4=address of parameters (see fs.s)
+
+fs_iec_fread:
+		jsr  enter_atomic
+		jsr  blk_get
+		jsr  blk_read
+		ldx  syszp+4			; something read ?
+		lda  blk_count
+		cmp  3,x
+		bne  blk_ok
+		lda  blk_count+1
+		cmp  4,x
+		bne  blk_ok
+		ldy  #iecsmb_status
+		lda  (syszp),y
+		beq  blk_ok				; (0 bytes wanted)
+		cmp  #iecstatus_eof
+		bne  blk_ioerr
+		lda  #lerr_eof
+		SKIP_WORD
+blk_ioerr:
+		lda  #lerr_ioerror
+		pha
+		jsr  leave_atomic
+		pla
+		jmp  catcherr
+
+blk_ok:	ldx  syszp+4
+		lda  blk_addr
+		sta  0,x
+		lda  blk_addr+1
+		sta  1,x
+		lda  blk_count
+		sta  3,x
+		lda  blk_count+1
+		sta  4,x
+		jsr  leave_atomic
+		jsr  szu_release
+		clc
+		rts
+
+fs_iec_fwrite:
+		jsr  enter_atomic
+		jsr  blk_get
+_fwr_loop:
+		ldy  #iecsmb_status		; (see fputc)
+		lda  (syszp),y
+		bne  blk_ioerr
+		lda  blk_count
+		ora  blk_count+1
+		beq  blk_ok
+		lda  blk_count+1
+		bne  +
+		lda  blk_count
+		cmp  #SMB_SIZE-iecsmb_rbuf
+		bcc  _fwr_small
+	+	jsr  write_behind		; (bytes that are in the buffer)
+		ldy  #iecsmb_status
+		lda  (syszp),y
+		bne  blk_ioerr
+		jsr  close_channel
+		jsr  _select_file
+		jsr  write_direct_iec
+		ldy  #iecsmb_status
+		lda  status
+		sta  (syszp),y
+		jmp  _fwr_loop
+
+_fwr_small:						; collect bytes in the buffer
+		jsr  blk_pointer
+		lda  (tmpzp),y
+		sta  byte
+		jsr  blk_next
+		ldy  #iecsmb_rend
+		lda  (syszp),y
+		tay
+		lda  byte
+		sta  (syszp),y
+		iny
+		tya
+		ldy  #iecsmb_rend
+		sta  (syszp),y
+		cmp  #SMB_SIZE
+		bne  _fwr_loop
+		jsr  write_behind
+		jmp  _fwr_loop
+
+		;; read until blk_count is 0 or iecsmb_status isn't
+blk_read:
+		lda  blk_count
+		ora  blk_count+1
+		beq  _blk_rts
+		jsr  _get_buffered		; first the bytes from the buffer
+		bcs  +
+		pha
+		jsr  blk_pointer
+		pla
+		sta  (tmpzp),y
+		jsr  blk_next
+		jmp  blk_read
+	+	ldy  #iecsmb_status
+		lda  (syszp),y
+		bne  _blk_rts
+		jsr  close_channel
+		jsr  _select_file
+		lda  blk_count+1
+		bne  +
+		lda  blk_count
+		cmp  #SMB_SIZE-iecsmb_rbuf
+		bcc  _blk_small
+	+	jsr  read_direct_iec
+		ldy  #iecsmb_status
+		lda  status
+		sta  (syszp),y
+		jmp  blk_read
+
+		;; (the parameters are overwritten by read_block)
+_blk_small:
+		ldx  #4
+	-	lda  blk_addr,x
+		pha
+		dex
+		bpl  -
+		jsr  read_ahead
+		ldx  #0
+	-	pla
+		sta  blk_addr,x
+		inx
+		cpx  #5
+		bne  -
+		ldy  #iecsmb_rpos		; (read_ahead has checked the status, but
+		lda  (syszp),y			;  there might be some bytes, too)
+		iny
+		cmp  (syszp),y
+		bne  blk_read
+_blk_rts:
+		rts
+
+		;; prepare to access single byte of the block (disables IRQ)
+		;; > (tmpzp),y=address, call blk_next after that
+blk_pointer:
+		sei
+		lda  0
+		sta  tmpzp+2
+		lda  blk_bank
+		beq  +
+		sta  0
+	+	lda  blk_addr
+		sta  tmpzp
+		lda  blk_addr+1
+		sta  tmpzp+1
+		ldy  #0
+		rts
+
+blk_next:
+		lda  tmpzp+2
+		sta  0
+		cli
+		ldx  #1
+		ldy  #0
+		jmp  _blk_advance
+
+blk_get:
+		ldx  syszp+4
+		lda  0,x
+		sta  blk_addr
+		lda  1,x
+		sta  blk_addr+1
+		lda  2,x
+		sta  blk_bank
+		lda  3,x
+		sta  blk_count
+		lda  4,x
+		sta  blk_count+1
+		rts
+
+		;; load a part of a program (see execute.s)
+		;; < X=fd, A=0: first page except 2 bytes, A=1: all other pages
+		;;   on the stack: first page, number of pages, RAM bank or 0
+		;; > syszp+5/6=address of the end, syszp+7=status (not 0: end of file)
+		;; > c=1: A=error
+prg_load:
+		pha
+		jsr  resolve_fileno
+		bcs  +
+		cpy  #MAJOR_IEC+MAJOR_IEC
+		beq  ++
+		lda  #lerr_illcode
+	+	tax
+		pla
+		txa
+		sec
+		rts
+
+	+	jsr  enter_atomic
+		tsx
+		lda  $104,x
+		clc
+		adc  $101,x
+		sta  blk_addr+1
+		lda  $105,x
+		sec
+		sbc  $101,x
+		sta  blk_count+1
+		lda  $106,x
+		sta  blk_bank
+		lda  #0
+		sta  blk_addr
+		sta  blk_count
+		pla
+		bne  +
+		lda  #2
+		sta  blk_addr
+		lda  #254
+		sta  blk_count
+		dec  blk_count+1
+	+	jsr  blk_read
+		lda  blk_addr
+		sta  syszp+5
+		lda  blk_addr+1
+		sta  syszp+6
+		ldy  #iecsmb_status
+		lda  (syszp),y
+		sta  syszp+7
+		jsr  leave_atomic
+		lda  syszp+7
+		and  #$ff-iecstatus_eof
+		cmp  #1
+		lda  #lerr_ioerror
+		rts
 
 get_ioerr:
 		lda  #lerr_ioerror
@@ -1099,6 +1335,9 @@ dir_load:
 
 		jsr  prep_inchannel
 		bcs  _load_end
+		lda  #0
+		sta  dir_bufpos
+		sta  dir_bufend
 		jsr  dir_header
 _load_loop:
 		jsr  next_entry
@@ -1175,12 +1414,12 @@ _load_end:						; A=error code for the last freaddir
 		;; quotes) tells the free space
 
 dir_header:
-		jsr  get_byte			; skip load address
-		jsr  get_byte
-		jsr  get_byte			; skip link and number
-		jsr  get_byte
-		jsr  get_byte
-		jsr  get_byte
+		jsr  dir_get_byte			; skip load address
+		jsr  dir_get_byte
+		jsr  dir_get_byte			; skip link and number
+		jsr  dir_get_byte
+		jsr  dir_get_byte
+		jsr  dir_get_byte
 	-	jsr  dir_get_char
 		bne  -
 		rts
@@ -1190,9 +1429,9 @@ dir_header:
 next_entry:
 		ldx  status
 		bne  dir_error
-		jsr  get_byte
+		jsr  dir_get_byte
 		sta  byte_count
-		jsr  get_byte
+		jsr  dir_get_byte
 		ora  byte_count
 		beq  dir_eof			; no more lines
 		ldx  status
@@ -1204,10 +1443,10 @@ next_entry:
 		iny
 		cpy  #12
 		bne  -
-		jsr  get_byte
+		jsr  dir_get_byte
 		ldy  #3
 		sta  dir_entry,y
-		jsr  get_byte
+		jsr  dir_get_byte
 		ldy  #4
 		sta  dir_entry,y
 
@@ -1366,11 +1605,31 @@ dir_hex:						; (A=first digit)
 	+	and  #$0f
 		rts
 
+		;; get next byte of the directory. "status" is set together with the
+		;; last one
+dir_get_byte:
+		ldy  dir_bufpos
+		cpy  dir_bufend
+		bne  +
+		jsr  read_dirbuf_iec
+		ldy  #0
+	+	lda  dir_buf,y
+		sta  byte
+		iny
+		sty  dir_bufpos
+		cpy  dir_bufend
+		bne  +
+		lda  dir_bufstat
+		sta  status
+	+	lda  byte
+		clc
+		rts
+
 		;; get character of a line, zero at the end (or on error)
 dir_get_char:
 		lda  status
 		bne  +
-		jsr  get_byte
+		jsr  dir_get_byte
 		cmp  #0
 		rts
 	+	lda  #0

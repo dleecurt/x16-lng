@@ -1,3 +1,22 @@
+Commander X16
+=============
+
+- CTRL+C should stop a running program
+- RAM disc (/ram)
+- text tools: grep, head, tail, sort
+- faster pipes (they still pass single bytes)
+- driver for a serial interface, then getty, microterm, slip and ppp (see
+  X16_SKIP in apps/Makefile)
+- networking with other computers
+- joysticks, state of the shift keys (keyb_stat)
+- test on real hardware
+
+
+LUnix NG (original list)
+========================
+(some of it is done in the meantime: fread/fwrite, external RAM, wildcards,
+a text editor, "<" and ">", "more")
+
 note to self: RELEASE PROCEDURE
 - change version number in bootstrap.s, system.h
 - for IDE64: PWD=/ide64 in init.s, packages and .lunixrc (with ide64rtc) and ide64loader onto disk image

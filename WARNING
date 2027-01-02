@@ -1,7 +1,6 @@
-Documentation is slightly obsolete !
-
 For documentation read:
-  GUIDE.txt
+  README.md
+  kernel/x16/README
   kernel/README
 
 And (of course) ... 

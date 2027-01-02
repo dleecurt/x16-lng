@@ -28,6 +28,10 @@
 		.global fcmd
 		.global fopendir
 		.global freaddir
+		.global fread
+		.global fwrite
+		.global szu_release
+		.global resolve_fileno
 		.global fgetdevice
 
 		.global pprefix
@@ -221,8 +225,6 @@ pprefix:
 		;* fclose    - close a file or directory
 		;* fgetc     - get char
 		;* fputc     - put char
-		;fread     - get more than one char
-		;fwrite    - put more than one char
 		;fseek     - change read/write position
 		;flock     - lock file (open it exclusive)
 		;freaddir  - read one directory element
@@ -614,6 +616,168 @@ io_return:
 		rts
 
 	+	jmp  catcherr
+
+		;; function: fread
+		;; read a block. For files this is much faster than fgetc.
+		;; < A = fileno
+		;; < X = address of parameters (in the zeropage of the task)
+		;;       +0/1 address of memory
+		;;       +2   RAM bank or 0 (own memory)
+		;;       +3/4 number of bytes
+		;;       (the block must not exceed the end of the RAM bank)
+		;; > c=0 : address and number of bytes are updated. There may be less
+		;;         data than wanted, but at least one byte (pipes, console:
+		;;         everything that is available, end of a file)
+		;;   c=1 : A = errno (lerr_eof..), nothing has been read
+		;; changes: A,X,Y, tmpzp(0,1,2,3,4,5,6,7)
+		;; calls: resolve_fileno
+
+fread:
+		jsr  _blk_start
+		bcs  _blk_error
+		bne  +
+		jmp  fs_iec_fread
+	+	lda  syszp+3			; other device, byte by byte
+		pha						; fileno
+		lda  syszp+4
+		pha						; address of parameters
+		jsr  szu_release
+		ldy  #0					; nothing read yet
+_fread_loop:
+		pla
+		tax
+		pha
+		lda  3,x
+		ora  4,x
+		beq  _blk_done
+		tya
+		eor  #1
+		lsr  a					; only wait for the first byte
+		tsx
+		lda  $102,x
+		tax
+		jsr  fgetc
+		bcs  _fread_end
+		pha
+		tsx
+		lda  $102,x
+		tax
+		jsr  _blk_access
+		pla
+		ldy  #0
+		sta  (tmpzp),y
+		jsr  _blk_step
+		ldy  #1
+		bne  _fread_loop
+_fread_end:
+		cpy  #0
+		beq  _blk_abort
+_blk_done:
+		pla
+		pla
+		clc
+		rts
+_blk_abort:
+		tay
+		pla
+		pla
+		tya
+_blk_error:
+		jmp  catcherr
+
+		;; function: fwrite
+		;; write a block
+		;; < A = fileno, X = address of parameters (see fread)
+		;; > c=0 : everything has been written, address and number of bytes (0)
+		;;         are updated
+		;;   c=1 : A = errno
+		;; changes: A,X,Y, tmpzp(0,1,2,3,4,5,6,7)
+		;; calls: resolve_fileno
+
+fwrite:
+		jsr  _blk_start
+		bcs  _blk_error
+		bne  +
+		jmp  fs_iec_fwrite
+	+	lda  syszp+3			; other device, byte by byte
+		pha						; fileno
+		lda  syszp+4
+		pha						; address of parameters
+		jsr  szu_release
+_fwrite_loop:
+		pla
+		tax
+		pha
+		lda  3,x
+		ora  4,x
+		beq  _blk_done
+		jsr  _blk_access
+		ldy  #0
+		lda  (tmpzp),y
+		jsr  _blk_step
+		tay
+		tsx
+		lda  $102,x
+		tax
+		tya
+		sec
+		jsr  fputc
+		bcc  _fwrite_loop
+		bcs  _blk_abort
+
+		;; > Z=1: file on disc
+_blk_start:
+		sei
+		stx  syszp+4
+		tax
+		jsr  resolve_fileno
+		bcs  +
+		cpy  #MAJOR_IEC+MAJOR_IEC
+		clc
+	+	rts
+
+		;; prepare access to (tmpzp), X=address of parameters
+		;; (IRQ is disabled until _blk_step)
+_blk_access:
+		sei
+		lda  0,x
+		sta  tmpzp
+		lda  1,x
+		sta  tmpzp+1
+		lda  0
+		sta  tmpzp+2
+		lda  2,x
+		beq  +
+		sta  0
+	+	rts
+
+		;; (A unchanged)
+_blk_step:
+		pha
+		lda  tmpzp+2
+		sta  0
+		cli
+		inc  0,x
+		bne  +
+		inc  1,x
+	+	lda  3,x
+		bne  +
+		dec  4,x
+	+	dec  3,x
+		pla
+		rts
+
+		;; syszp isn't used any more
+szu_release:
+#ifndef ALWAYS_SZU
+		sei
+		ldx  lk_ipid
+		lda  lk_tstatus,x
+		and  #$ff-tstatus_szu
+		sta  lk_tstatus,x
+		cli
+#endif
+		rts
 
 		;; function: ref_increment
 		;; increase reference counter of stream
