@@ -142,7 +142,9 @@ suicide:
 		tax
 		lda  lk_ipid
 	+	inx
+		cpx  #$a0
 		bne  -
+		jsr  bank_exit			; and all RAM banks
 
 		;; look for children, that try to serve their exitcode to this
 		;; task

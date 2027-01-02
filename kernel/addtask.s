@@ -45,6 +45,8 @@ illfs:		pla
 		;; syszp:	0=stdin, 1=stdout, 2=stderr (will be dupped),
 		;; syszp+3=codebase_hi (-> syszp+7 in new context),
 		;; syszp+4/5=parameter-structure ([5]=0 if none)
+		;; syszp+6=RAM bank for the task (0 if none)
+		;; syszp+7=number of pages used by the program in this bank
 
 		;; changes:		tmpzp(0,1,2,3,4,5,6,7)
 		;; changes:		syszp(4,5)
@@ -200,8 +202,10 @@ nostruc:
 		dey
 		sta  (tmpzp),y			; Y=0 (6)
 		dey
-		lda  #MEMCONF_USER		; use default memory configuration
-		sta  (tmpzp),y			; memconfig=standard  (= total 7 bytes)
+		lda  syszp+6			; RAM bank
+		bne  +
+		lda  #MEMCONF_USER
+	+	sta  (tmpzp),y			; (= total 7 bytes)
 
 
 		lda  #7				; stacksize=7
@@ -283,6 +287,11 @@ nostruc:
 		;; add to scheduler
 
 		ldx  tmpzp+2			; IPID of new task
+		ldy  syszp+6
+		lda  syszp+7
+		jsr  win_new
+
+		ldx  tmpzp+2
 		lda  tmpzp+1
 		sta  lk_ttsp,x			; set pointer to tsp
 

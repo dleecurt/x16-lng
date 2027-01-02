@@ -15,23 +15,41 @@
 		.byte >(end_of_code-start_of_code+255)
 		.byte >start_of_code
 
-		lda  #6					; allocate 6 bytes of zeropage
+		lda  #13				; allocate 13 bytes of zeropage
 		jsr  lkf_set_zpsize
 
 		;; get a free page
 
-		lda  #2
+		lda  #3
 		jsr  lkf_palloc
 		nop						; (die on error)
 		stx  userzp+3			; remember address
 		txa
 		pha						; remember
 
+		;; owners of the RAM banks (3rd page)
+		clc
+		adc  #2
+		sta  userzp+6+4
+		lda  #<BANK_TABLE
+		sta  userzp+6
+		lda  #>BANK_TABLE
+		sta  userzp+6+1
+		lda  #1
+		sta  userzp+6+2			; from bank 1
+		lda  #0
+		sta  userzp+6+3
+		sta  userzp+6+5			; to own memory
+		sta  userzp+6+6			; 256 bytes
+
 		;; make snapshot of process table
 		ldy  #0
 		sty  userzp+2
 		sty	 userzp
 		jsr  lkf_locktsw		; lock taskswitching (IRQ stays enabled!)
+		ldx  #userzp+6
+		clc
+		jsr  lkf_bank_copy
 
 		ldx  #31				; task limit
 
@@ -41,7 +59,8 @@
 		;;   3/7   - Time
 		;;   8/9   - Waitstate
 		;;   10/11 - PPID
-		;;   12    - used pages
+		;;   12    - used pages (fixed memory)
+		;;   13    - used RAM banks
 
 loop:
 		;; Status, Priority, Flags
@@ -97,12 +116,22 @@ loop:
 		bne  +
 		inc  userzp+4
 	+	iny
+		cpy  #$a0				; (the rest is in a RAM bank)
 		bne  -
 		lda  userzp+4
 		sta  buffer+12
+		lda  #0
+		sta  buffer+13
+		tay
+		txa
+	-	cmp  (userzp+6+3),y
+		bne  +
+		inc  buffer+13
+	+	iny
+		bne  -
 
 buffer_filled:			
-		ldy  #12
+		ldy  #13
 	-	lda  buffer,y
 		sta  (userzp+2),y
 		dey
@@ -180,6 +209,11 @@ print_loop:
 		jsr  space
 		;; print MEM (used internal memory pages)
 		ldy  #12
+		lda  (userzp+2),y
+		jsr  hexout
+		jsr  space
+		;; print BK (used RAM banks)
+		ldy  #13
 		lda  (userzp+2),y
 		jsr  hexout
 		lda  #$0a
@@ -351,8 +385,8 @@ dec_tablo:		.byte <10, <100, <1000, <10000
 dec_tabhi:		.byte >10, >100, >1000, >10000
 
 titleline:
-		.text " PID    ST     Time     PPID ID FP MEM"
-		;;     ##### ##### ########## ##### ## ##  ##
+		.text " PID    ST     Time     PPID ID FP MEM BK"
+		;;     ##### ##### ########## ##### ## ##  ## ##
 		;;     0123456789012345678901234567890123456789
 		.byte $0a, $00
 hextab:

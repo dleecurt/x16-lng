@@ -13,61 +13,116 @@
 		.byte >(end_of_code-start_of_code+255)
 		.byte >start_of_code
 
-		lda  #3
+		owner  equ userzp		; counter (pointer, low byte)
+		copy   equ userzp+2		; parameters of bank_copy
+		last   equ userzp+9		; last table entry + 1
+
+		lda  #10
 		jsr  lkf_set_zpsize
 
-		lda  userzp+1			; use argument page
+		lda  userzp+1			; use argument page for the counters
 		bne  +
 		lda  #1					; allocate one, if none
 		jsr  lkf_palloc
 		nop
 		stx  userzp+1
-		
-	+	ldx  #stdout
+	+	lda  #1
+		jsr  lkf_palloc			; and another one for the tables
+		nop
+		stx  copy+4
+
+		ldx  #stdout
 		bit  text
 		jsr  lkf_strout
 		nop
 
+		lda  #<[lk_memown]
+		sta  copy
+		lda  #>[lk_memown]
+		sta  copy+1
+		lda  #0
+		sta  copy+2
+		lda  #$a0				; (RAM banks are counted below)
+		sta  last
+		jsr  table
+
+		ldx  #stdout
+		bit  text_banks
+		jsr  lkf_strout
+		nop
+
+		lda  #<BANK_TABLE
+		sta  copy
+		lda  #>BANK_TABLE
+		sta  copy+1
+		lda  #1
+		sta  copy+2
+		lda  #0
+		sta  last
+		jsr  table
+		lda  #0
+		rts
+
+		;; count all entries with the same owner and print the result
+
+table:
+		lda  #0
+		sta  copy+3
+		sta  copy+5
+		sta  copy+6
+		ldx  #copy
+		clc
+		jsr  lkf_bank_copy
+
 		ldy  #0
-		sty  userzp
+		sty  owner
 		tya
-		tax
-	-	sta  (userzp),y
+	-	sta  (owner),y
 		iny
-		bne  -	
-		sei
-	-	lda  lk_memown,x
+		bne  -
+		sty  copy+3
+count:
+		ldy  copy+3
+		lda  copy+4
+		sta  copy+1
+		lda  #0
+		sta  copy
+		lda  (copy),y
 		tay
-		lda  (userzp),y
+		lda  (owner),y
 		clc
 		adc  #1
-		sta  (userzp),y
-		inx
-		bne  -
-		cli
+		bne  +
+		lda  #$ff				; (256 doesn't fit)
+	+	sta  (owner),y
+		inc  copy+3
+		lda  copy+3
+		cmp  last
+		bne  count
 
 	-	ldy  #0
-		lda  (userzp),y
+		lda  owner
+		cmp  #memown_nobank
+		beq  +
+		lda  (owner),y
 		beq  +
 		pha
 		jsr  print_space
 		jsr  print_space
 		jsr  print_space
-		lda  userzp
+		lda  owner
 		jsr  print_decimal
 		jsr  print_space
 		pla
 		jsr  print_decimal
-		lda  userzp
+		lda  owner
 		jsr  print_explanation
 		lda  #$0a
 		jsr  putc
-	+	inc  userzp
+	+	inc  owner
 		bne  -
-		
-		lda  #0
 		rts
-		
+
 print_explanation:
 		cmp  #$20
 		bcc  p_task
@@ -154,8 +209,11 @@ print_space:
 		RELO_END ; no more code to relocate
 		
 text:
-		.text "memory usage (internal pages)",$0a
+		.text "fixed memory (pages of 256 bytes)",$0a
 		.text " owner,pages",$0a,0
+text_banks:
+		.text "RAM banks (8192 bytes)",$0a
+		.text " owner,banks",$0a,0
 
 txt_misc:
 		o_task equ *-txt_misc

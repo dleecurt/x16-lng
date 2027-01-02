@@ -55,6 +55,10 @@
 		dex
 		bpl  -
 
+		sec						; number of RAM banks
+		jsr  KERNAL_MEMTOP
+		jsr  lkf_bank_init
+
 		;; switch to LUnix' memory configuration
 
 		lda  #MEMCONF_SYS

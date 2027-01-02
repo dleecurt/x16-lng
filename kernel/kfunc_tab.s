@@ -71,3 +71,6 @@ kfunc_tab:
 	.word getenv
 	.word setenv
 	.word loado65
+	.word bank_alloc
+	.word bank_free
+	.word bank_copy

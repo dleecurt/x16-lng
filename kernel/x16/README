@@ -107,7 +107,7 @@ Editor
 
 This is a small vi, see help/vi.html for the list of commands. In short: "i"
 to start typing, ESC to stop, ":wq" and return to save and quit, ":q!" to quit
-without saving. Files of up to about 10k can be edited.
+without saving. Files of up to about 55k can be edited.
 
 For programs PgUp and PgDn are the same as CTRL+b and CTRL+f, Home is $13, End is
 CTRL+e and Del is $7f. Scrolling down by one line is <ESC>M, scrolling up is
@@ -122,12 +122,47 @@ Memory map
   $0200-$03ff  variables, vectors and RAM code of the KERNAL
   $0400-$06ff  LNG kernel data (at $c000 and $ff00 on other machines)
   $0780-$07ff  buffers to swap the zeropage of the KERNAL
-  $0800-$9eff  kernel code (from $2000) and dynamic memory
-  $a000-$bfff  dynamic memory (always RAM bank 1)
+  $0800-$9eff  kernel code (from $2000) and dynamic memory ("fixed memory")
+  $a000-$bfff  RAM bank of the current process, its program and its memory
 
 Because the kernel data is at a different place, applications and modules
 that access lk_... variables outside of the zeropage must be compiled for
 the X16. Others run on all machines.
+
+RAM banks
+---------
+
+Every process gets a RAM bank of its own (8K). Its program is loaded to $a000
+and memory for the process is taken from the rest of the bank first. The number
+of the bank is switched together with the process, so all of it is always
+visible while the process or the kernel on behalf of it is running, and no
+other process can see it. The fixed memory is used if
+
+  - the program is larger than 8K, or there is no free bank,
+  - the bank of the process is full,
+  - the memory is used by several processes: superpages, environments, SMBs.
+
+Programs with code or data that is used by other processes or by interrupts
+(add_module, fix_module, hook_..., ufd_open) must have LNG_VERSION_RES instead
+of LNG_VERSION in the header. They don't get a RAM bank at all. To allocate
+memory for others use spalloc or mpalloc in "no I/O" mode (bit 7 of Y) or with
+a usage code that isn't the own IPID. The entries $a0-$bf of lk_memnxt and
+lk_memown are only valid for the process that has allocated or freed memory most
+recently.
+
+A process can have more banks for its data, this is what vi does:
+
+  lkf_bank_alloc   > X=bank, c=1: there's none (A=error)
+  lkf_bank_free    < X=bank
+  lkf_bank_copy    < X=address of 7 bytes in the zeropage, c=0: first byte is
+                     copied first, c=1: last byte first
+                     +0 source address, +2 bank, +3 destination address,
+                     +5 bank, +6 number of bytes (0=256)
+                     bank 0 means the one of the process itself
+
+All banks are released when the process terminates. Bank 0 belongs to the
+KERNAL, bank 1 contains tables of LNG (see ../bank.s). The commands "meminfo"
+and "ps" show how the memory is used. 16K to 2M of banked RAM are supported.
 
 The X16 KERNAL
 --------------

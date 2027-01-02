@@ -7,16 +7,37 @@
 
 		.global forkto
 
+		;; < syszp+1=temporary page, syszp+3=RAM bank or 0
+_alloc2_error:
+		ldx  syszp+1
+		jsr  pfree
+		ldx  syszp+3
+		beq  _alloc1_error
+		jsr  _bank_free
 _alloc1_error:
-		pla
-		pla
-		pla
 		lda  #lerr_outofmem
-		jmp  catcherr
+_close_error:					; A=error, fd is on the stack
+		tay
+		pla
+		tax
+		tya
+		pha
+		jsr  fclose
+		pla
+		tay
+		jmp  _fopen_error
 
+		;; < A=error, temporary page and fd are on the stack
 _load_error:
 		tay
 		pla
+		tax
+		tya
+		pha
+		jsr  pfree
+		pla
+		jmp  _close_error
+
 _o65_error:
 		pla
 
@@ -163,7 +184,7 @@ forkto:
 		pha				; fd
 		sta  syszp+7
 		ldx  lk_ipid
-		ldy  #0
+		ldy  #$80				; (not in the RAM bank of this task)
 		jsr  spalloc
 		bcs  _alloc1_error
 		txa
@@ -405,6 +426,8 @@ _not_script:
 ;;		sty _o65_exe_h+1
 		pla					; fd (not needed after loado65)
 		sty  syszp+3		; exe_parameter is base-address (hi)
+		lda  #0
+		sta  syszp+6		; no RAM bank
 		pla			; address of struct (hi)
 		sta  syszp+5
 		pla			; address of struct (lo)
@@ -446,6 +469,9 @@ _lng_load:
 _ioerr:	lda  syszp+2		; error code
 		cmp  #lerr_eof
 		beq +
+		pha
+		cli
+		pla
 		jmp _load_error
 	+
 #ifndef ALWAYS_SZU
@@ -468,98 +494,189 @@ _ioerr:	lda  syszp+2		; error code
 	+	jsr  exe_test			; check binary format
 		bcc  _exe_error			; wrong format, then exit with error
 
-		sta  syszp+2			; remember number of needed pages
-		cmp  #2				; set carry if >1 page needed
-		pla				; start address (hi)
-		sta  syszp+1
-		bcc  +				; skip reallocating
+		;; Get memory for the program. If possible it gets a RAM bank of its
+		;; own, unless it contains parts that are used by others.
+		sta  syszp+2			; number of needed pages
+		lda  #0
+		sta  syszp+3			; no RAM bank
+		pla
+		sta  syszp+1			; start address (hi) of temporary page
+		ldy  #2
+		lda  (syszp),y
+		bmi  _load_fixed		; (LNG_VERSION_RES)
+		jsr  _bank_alloc
+		bcs  _load_fixed
+		stx  syszp+3
+		ldx  #$a0
+		lda  syszp+2
+		cmp  #33
+		bcc  _got_mem
 
-		;; reallocate memory (task needs more than just a single page)
+_load_fixed:
 		ldx  lk_ipid
 		ldy  #$80
 		lda  syszp+2			; no. of pages to allocate
 		jsr  mpalloc
 		bcs  _alloc2_error
-		lda  syszp+1			; old adr-hi
-		sta  syszp+3
-		stx  syszp+1			; new adr-hi
+
+_got_mem:
+		stx  syszp+5			; start address (hi) of program
 		ldy  #0
-		sty  syszp
-		sty  syszp+2
-	-	lda  (syszp+2),y
-		sta  (syszp),y
+		sty  syszp+4
+		sei
+		lda  0
+		pha
+		lda  syszp+3
+		beq  +
+		sta  0
+	+
+	-	lda  (syszp),y
+		sta  (syszp+4),y
 		iny
 		bne  -
-		ldx  syszp+3
+		pla
+		sta  0
+		cli
+		ldx  syszp+1
 		jsr  pfree
 
-	+	ldy  syszp+6
+		lda  syszp+3
+		pha						; RAM bank
+		lda  syszp+2
+		pha						; number of pages
+		lda  syszp+5
+		pha						; start address (hi)
+
+		ldy  syszp+6
 		bne  _loaded			; already loaded all ?
 
 		;; load rest of tasks code
+		;; (syszp gets lost during fgetc, so everything is on the stack:
+		;;  current page, start, number of pages, bank, fd)
 
-		ldy  syszp+6
-		pla				; fd
-		tax
-		pha				; fd
-		lda  syszp+1			; adr-hi
-		pha
 		clc
 		adc  #1
 		pha
+_rest_page:
+		tsx
+		sec
+		lda  $101,x
+		sbc  $102,x
+		cmp  $103,x				; c=1: no more pages
+		lda  $105,x
+		tax						; fd
+		bcs  _rest_full
 
-	-	jsr  fgetc
+_rest_loop:
+		jsr  fgetc				; (X,Y unchanged)
+		bcs  _rest_end
 		sei
 		sta  syszp+2
-		pla
-		pha
+		stx  syszp+3
+		tsx
+		lda  $101,x
 		sta  syszp+1
 		lda  #0
 		sta  syszp
-		bcs  _end2
-		lda  syszp+2
+		lda  0
+		sta  syszp+4
+		lda  $104,x
+		beq  +
+		sta  0
+	+	lda  syszp+2
 		sta  (syszp),y
+		lda  syszp+4
+		sta  0
+		ldx  syszp+3
 		cli
 		iny
-		bne  -
+		bne  _rest_loop
 		pla
+		clc
 		adc  #1
 		pha
+		jmp  _rest_page
+
+_rest_full:						; nothing more may follow
+		jsr  fgetc
+		bcs  _rest_end
+		lda  #lerr_illcode
+
+_rest_end:						; A=error code of fgetc
+		cmp  #lerr_eof
+		bne  _rest_error
+
+		;; clear the rest. (so if the file isn't complete, then the relocator
+		;; will not find the end of the code)
+_rest_clear:
+		tsx
+		sec
+		lda  $101,x
+		sbc  $102,x
+		cmp  $103,x
+		bcs  _rest_ok			; done
+		sei
+		lda  $101,x
+		sta  syszp+1
+		lda  #0
+		sta  syszp
+		lda  0
+		sta  syszp+4
+		lda  $104,x
+		beq  +
+		sta  0
+	+	lda  #0
+	-	sta  (syszp),y
+		iny
+		bne  -
+		lda  syszp+4
+		sta  0
+		cli
+		pla
+		clc
+		adc  #1
+		pha
+		jmp  _rest_clear
+
+_rest_error:
 		tay
-		lda  lk_memown,y		; ??? not very secure !
-		cmp  lk_ipid
-		bne  _exe_error			; (segfault)
-		ldy  #0
-		beq  -
+		pla
+		tya
+
+		;; free everything
+		pha						; (error, start, pages, bank, fd)
+		tsx
+		lda  $102,x
+		cmp  #$a0
+		bcs  +
+		tax
+		jsr  pfree
+	+	tsx
+		lda  $104,x
+		beq  +
+		tax
+		jsr  _bank_free
+	+	pla
+		tay
+		pla
+		pla
+		pla
+		tya
+		jmp  _close_error
+
+_rest_ok:
+		pla
+		jmp  _loaded
 
 _exe_error:
+		cli
 		lda  #lerr_illcode
-		jmp  _load_error		; (4x pla)
-
-_ioerrend:
-		pla
-		lda  syszp+2
 		jmp  _load_error
 
-_alloc2_error:
-		ldx  syszp+1
-		jsr  pfree
-		jmp  _alloc1_error
-
-_end2:
-		cli
-		lda  syszp+2			; error code from last fgetc
-		cmp  #lerr_eof
-		bne  _ioerrend
-		pla
-		pla
-		sta  syszp+1			; start address (hi)
-
 _loaded:
-		pla				; fd
+		tsx
+		lda  $104,x				; fd
 		tax
-		lda  syszp+1			; start address (hi)
-		pha				; remember base address
 		jsr  fclose
 #ifndef ALWAYS_SZU
 		ldy  lk_ipid
@@ -569,8 +686,16 @@ _loaded:
 		sta  lk_tstatus,y
 		cli
 #endif
-		pla				; start address (hi)
+		pla
 		sta  syszp+3			; exe_paramter is base-address (hi)
+		cmp  #$a0				; c=1: program is in a RAM bank
+		pla
+		bcs  +
+		lda  #0
+	+	sta  syszp+7			; number of pages in the bank
+		pla
+		sta  syszp+6			; RAM bank
+		pla						; (fd)
 		pla				; address of struct (hi)
 		sta  syszp+5
 		pla				; address of struct (lo)
@@ -604,6 +729,15 @@ to_addtask:
 		rts
 
 to_catcher:
+		pha
+		ldx  syszp+3			; free memory of the program
+		cpx  #$a0
+		bcs  +
+		jsr  pfree
+	+	ldx  syszp+6
+		beq  +
+		jsr  _bank_free
+	+	pla
 		jmp  catcherr
 
 		;; function: reloc_and_exec
@@ -627,12 +761,15 @@ reloc_and_exec:
 		sta  syszp
 
 		;; hand over the covered portion of internal memory
+		;; (nothing to do, if it's in the RAM bank)
+		cpy  #$a0
+		bcs  +
 	-	lda  lk_ipid
 		sta  lk_memown,y
 		lda  lk_memnxt,y
 		tay
 		bne  -
-		cli
+	+	cli
 		jsr  exe_reloc
 		tya
 		pha

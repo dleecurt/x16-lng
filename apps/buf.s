@@ -40,13 +40,11 @@ read_loop:
 		lda  #1
 		jsr  lkf_palloc
 		nop
-		ldy  userzp+1
-		beq  +
+		stx  userzp+1
 		txa
-		sta  lk_memnxt,y
-		bne  ++					; (always jump)
-	+	stx  start_page
-	+	stx  userzp+1
+		ldy  num_pages
+		sta  pages,y
+		inc  num_pages
 		ldy  #0
 		ldx  #stdin
 	-	sec						; (blocking fgetc)
@@ -66,11 +64,14 @@ read_loop_end:
 		ldx  #stdin
 		jsr  fclose
 		ldy  #0
-		lda  start_page
+		sty  cur_page
 write_loop:
+		ldx  cur_page
+		lda  pages,x
 		sta  userzp+1
-		tax
-		lda  lk_memnxt,x
+		inx
+		stx  cur_page
+		cpx  num_pages
 		beq  write_last_page
 		ldx  #stdout
 	-	lda  (userzp),y
@@ -79,9 +80,7 @@ write_loop:
 		nop
 		iny
 		bne  -
-		ldx  userzp+1
-		lda  lk_memnxt,x
-		bne  write_loop			; (always jump)
+		beq  write_loop			; (always jump)
 
 write_last_page:
 		ldx  #stdout
@@ -100,7 +99,9 @@ write_loop_end:
 		
 		RELO_END ; no more code to relocate
 
-start_page:		.buf 1
+num_pages:		.byte 0
+cur_page:		.byte 0
+pages:			.buf 192
 howto_txt:		.text "Usage: buf",$0a
 				.text "  read stdin into memory until EOF,",$0a
 				.text "  then pass to stdout.",$0a,0

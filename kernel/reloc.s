@@ -71,6 +71,7 @@ exe_test:
 		;; check version number
 
 		lda  (syszp),y
+		and  #$7f				; (bit 7 see LNG_VERSION_RES)
 		cmp  #>LNG_VERSION		; hi byte of version must match exactly
 		bne  -					;  wrong version
 		iny
@@ -107,26 +108,13 @@ exe_reloc:
 		dey
 		lda  syszp+1
 		sta  (syszp),y			; ( [base]=hi byte of new base )
-		tay
-		tax
-		inx
+		ldy  #4
+		lda  (syszp),y			; number of pages
+		clc
+		adc  syszp+3
+		sta  syszp+4			; hi-byte+1 of end (original origin)
 		lda  #6
 		sta  syszp
-
-	-	txa
-		cmp  lk_memnxt,y		; search for end of segment
-		bne  +
-		iny
-		inx
-		bne  -
-	-	jmp  _err_illcode
-
-	+	lda  lk_memnxt,y
-		bne  -
-		txa
-		sec
-		sbc  syszp+2			; convert to original origin
-		sta  syszp+4			; hi-byte+1 of end
 
 _reloc_:
 		;;   syszp    points to code to relocate
@@ -196,13 +184,15 @@ _addlen:
 		adc  syszp
 		sta  syszp
 		bcc  _reloc_
-		ldx  syszp+1			; get next codepage
-		inx
-		lda  lk_memown,x
-		cmp  lk_ipid
-		bne  _err_illcode		; end of codesegment without $02 instruction!!
-		stx  syszp+1
-		jmp  _reloc_			; continue relocation
+		inc  syszp+1			; next codepage
+_check_end:
+		sec
+		lda  syszp+1
+		sbc  syszp+2
+		cmp  syszp+4
+		bcs  _err_illcode		; end of codesegment without $02 instruction!!
+		cmp  syszp+3
+		bcs  _reloc_			; continue relocation
 
 _err_illcode:
 		lda  #lerr_illcode
@@ -229,11 +219,7 @@ _illegal:
 		clc
 		adc  syszp+2
 		sta  syszp+1
-		tax
-		lda  lk_memown,x
-		cmp  lk_ipid
-		bne  _err_illcode		; end of codesegment without $02 instruction!!
-		jmp  _reloc_			; continue relocation
+		jmp  _check_end
 
 _end:
 		ldx  #6					; return with X/Y = base+6

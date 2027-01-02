@@ -14,9 +14,10 @@
 ;// the keyboard and (later) disc access.
 
 ;// loading/changing/activating memory configurations
-;// The "memory configuration" is the number of the RAM bank. LNG always
-;// uses bank 1, bank 0 belongs to the KERNAL. Like this the bank is saved
-;// and restored together with the context of a task.
+;// The "memory configuration" is the number of the RAM bank. Like this the
+;// bank is saved and restored together with the context of a task. Bank 0
+;// belongs to the KERNAL, bank 1 to LNG (interrupts and tasks without an
+;// own bank, see kernel/bank.s).
 
 #define GETMEMCONF   lda 0
 #define SETMEMCONF   sta 0
@@ -32,6 +33,7 @@
 #define KERNAL_SCREEN_MODE $ff5f
 #define KERNAL_CHROUT      $ffd2
 #define KERNAL_GETIN       $ffe4
+#define KERNAL_MEMTOP      $ff99   ;// (c=1) A=number of RAM banks, 0=256
 #define KERNAL_MODIFIERS $fec0   ;// state of shift (1), alt (2), ctrl (4)... keys
 
 ;// LNG gives $80-$bf to its tasks, but the KERNAL, its DOS and its audio

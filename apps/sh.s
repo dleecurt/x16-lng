@@ -1199,7 +1199,13 @@ decout:
         + tya
           beq  +
           ora  #"0"
-          jsr  putc
+          tay
+          txa
+          pha
+          tya
+          jsr  putc			; (changes X)
+          pla
+          tax
           ldy  #"0"
 
         + dex

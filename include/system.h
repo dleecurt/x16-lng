@@ -9,6 +9,11 @@
 #define LNG_MAGIC   $fffe
 #define LNG_VERSION $0016   ;// in decimal => 0, 22
 
+;// for programs with code or data that is used by other tasks or by
+;// interrupts (add_module, hook_..., ufd_open). They and their memory are not
+;// put into a RAM bank of their own.
+#define LNG_VERSION_RES $8016
+
 ;// O65 file format version
 #define O65_MAGIC    $0001
 
@@ -105,7 +110,11 @@
 #  define memown_modul    $23 ;// page used by module code/data
 #  define memown_scr      $24 ;// memory mapped video RAM
 #  define memown_netbuf   $25 ;// page used for network buffers
+#  define memown_nobank   $fe ;// (only in BANK_TABLE) there's no such bank
 #  define memown_none     $ff ;// unused page
+;// RAM banks
+#define BANK_TABLE   $a000    ;// 256 bytes in bank 1, owner of each bank (as in
+                              ;// lk_memown)
 #define lk_memmap    lk_data2+$85    ;// 32 bytes - 1 bit for each internal page
 
 ;// per task system data (not in tsp for faster access)

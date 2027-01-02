@@ -8,7 +8,12 @@
 <body>
 Usage: meminfo
 
-<p>Prints table of memory allocations (internal memory).</p>
+<p>Prints two tables of memory allocations. The first one shows the fixed
+memory, that is shared by all processes, in pages of 256 bytes. The second one
+shows the RAM banks of 8192 bytes.</p>
+
+<p>The owner of the memory is the ID of a process (see ps) or "sys", "smb"
+(open files and pipes), "free"...</p>
 </body>
 </html>
 

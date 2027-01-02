@@ -4,7 +4,7 @@ _initmemmap:
 		.byte $ff,$ff,$ff,$ff	; $4000-$5fff
 		.byte $ff,$ff,$ff,$ff	; $6000-$7fff
 		.byte $ff,$ff,$ff,$fe	; $8000-$9fff  (page $9f is I/O)
-		.byte $ff,$ff,$ff,$ff	; $a000-$bfff  (RAM bank 1)
+		.byte $00,$00,$00,$00	; $a000-$bfff  (RAM bank, see bank.s)
 		.byte $00,$00,$00,$00	; $c000-$dfff  (ROM)
 		.byte $00,$00,$00,$00	; $e000-$ffff  (ROM)
 

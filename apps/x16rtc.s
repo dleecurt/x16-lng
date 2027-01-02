@@ -32,7 +32,7 @@
 
 start_of_code:
 		.byte >LNG_MAGIC, <LNG_MAGIC
-		.byte >LNG_VERSION, <LNG_VERSION
+		.byte >LNG_VERSION_RES, <LNG_VERSION_RES
 		.word 0
 
 		jmp  initialize

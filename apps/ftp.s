@@ -326,8 +326,7 @@ read_server_data:
 	+	ldy  #0
 		sty  endflag
 
-		lda  #1
-		jsr  lkf_palloc			; try to allocate single page
+		jsr  page_alloc			; try to allocate single page
 		bcs  -					; no memory, then transfer without buffering
 		
 		;; core transfer loop (with buffering)
@@ -354,8 +353,7 @@ wwloop:
 		ldx  #stdout
 		jsr  fputc
 		
-		lda  #1
-		jsr  lkf_palloc
+		jsr  page_alloc
 		bcs  wdump
 		
 		txa
@@ -364,6 +362,13 @@ wwloop:
 		sta  userzp+3
 		ldy  #0
 		beq  -					; (always jump)
+
+		;; single page in the fixed memory (the entries in lk_memnxt of other
+		;; pages are only valid, while taskswitching is locked)
+page_alloc:
+		ldx  lk_ipid
+		ldy  #$80
+		jmp  lkf_spalloc
 
 		;; write buffered data to disc
 wdumpnend:

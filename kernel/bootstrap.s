@@ -101,7 +101,7 @@ start:
 
 		;; pages without RAM for LNG (else meminfo would show them as free)
 		lda  #memown_sys
-		ldx  #$c0				; ROM
+		ldx  #$a0				; RAM bank, ROM
 	-	sta  lk_memown,x
 		inx
 		bne  -
@@ -285,6 +285,7 @@ add_task_simple:
 		sta  syszp+2
 		lda  #0
 		sta  syszp+5			; no commandline arguments
+		sta  syszp+6			; no RAM bank
 #ifndef ALWAYS_SZU
 		tya
 		pha

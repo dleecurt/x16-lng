@@ -3,7 +3,10 @@
 		;; vi - small full screen editor with the commands of vi
 		;; (see help/vi.html)
 
-		;; The text is kept in a single block of memory:
+		;; The text is kept in up to 7 RAM banks (8K each), which belong to
+		;; this process in addition to the one of the program. It's used like
+		;; a single block of memory with addresses $0000-$dfff. Use get_pp,
+		;; get_cur, store and copy_... to access it:
 		;;
 		;;  buf      tend           ystart      ustart      bend
 		;;   | text   |  (free)      | yanked    | undo      |
@@ -42,10 +45,7 @@
 		count  equ userzp+34	; repeat count of a command
 		cur0   equ userzp+36	; cursor before motion
 		vcol   equ userzp+38	; column on (infinitely wide) screen
-		hoffs  equ userzp+40	; first visible column
-		wcol   equ userzp+42	; column, where j and k want to go to
-		upos   equ userzp+44
-		uins   equ userzp+46
+		bp     equ userzp+40	; 7 bytes, parameters of lkf_bank_copy
 		rstart equ userzp+48	; range of an operator
 		rend   equ userzp+50
 		tmp    equ userzp+52
@@ -58,6 +58,7 @@
 		ZPSIZE equ 59
 		MAXNAME equ 79
 		MAXLINE equ 60
+		KEYMAX  equ 16
 
 #begindef MOVW(from,into)
 		lda  from
@@ -183,29 +184,34 @@ no_name:
 		jsr  lkf_fgetdevice
 		sty  input_major
 
-		;; get the biggest available block of memory, not more than 16k
+		;; get memory for the text, up to 7 RAM banks
 
-		lda  #64
-alloc1:	sta  tmp
-		ldx  lk_ipid
-		ldy  #$80
-		jsr  lkf_mpalloc
-		bcc  alloc2
-		dec  tmp
-		lda  tmp
-		cmp  #3
+		ldy  #0
+alloc1:	sty  tmp
+		jsr  lkf_bank_alloc
+		bcs  alloc2
+		ldy  tmp
+		txa
+		sta  banks,y
+		iny
+		cpy  #7
 		bne  alloc1
+		sty  tmp
+alloc2:	lda  tmp
+		bne  alloc3
 		lda  #lerr_outofmem
 		jmp  lkf_suicerrout
-alloc2:	stx  buf+1
-		txa
-		clc
-		adc  tmp
+alloc3:	asl  a
+		asl  a
+		asl  a
+		asl  a
+		asl  a
 		sta  bend+1
 		sta  ustart+1
 		sta  ystart+1
 		lda  #0
 		sta  buf
+		sta  buf+1
 		sta  bend
 		sta  ustart
 		sta  ystart
@@ -341,8 +347,7 @@ c_append_eol:
 		jmp  c_insert
 
 c_append:
-		ldy  #0
-		lda  (cur),y
+		jsr  get_cur
 		cmp  #10
 		beq  c_insert			; empty line
 		INCW(cur)
@@ -396,8 +401,7 @@ c_replace:
 repl0:	jsr  default_count
 		MOVW(cur,pp)
 		MOVW(count,len)
-repl1:	ldy  #0
-		lda  (pp),y
+repl1:	jsr  get_pp
 		cmp  #10
 		beq  unknown			; not enough characters in this line
 		INCW(pp)
@@ -429,8 +433,7 @@ c_join:
 		INCW(pp)
 		jsr  at_end
 		bcs  unknown			; there's no next line
-join1:	ldy  #0
-		lda  (pp),y
+join1:	jsr  get_pp
 		cmp  #32
 		beq  join2
 		cmp  #9
@@ -451,8 +454,7 @@ join3:	sta  key				; first character of the next line
 		jsr  is_bol
 		beq  join4				; first line was empty
 		DECW(pp)
-		ldy  #0
-		lda  (pp),y
+		jsr  get_pp
 		cmp  #32
 		beq  join4
 		cmp  #9
@@ -486,8 +488,7 @@ put1:	jsr  m_bol
 put2:	lda  key
 		cmp  #"P"
 		beq  put3
-		ldy  #0
-		lda  (cur),y
+		jsr  get_cur
 		cmp  #10
 		beq  put3				; empty line
 		INCW(cur)
@@ -698,8 +699,7 @@ oper_excl:
 oper11:	jsr  is_bol
 		beq  oper12
 		DECW(pp)
-		ldy  #0
-		lda  (pp),y
+		jsr  get_pp
 		cmp  #32
 		beq  oper11
 		cmp  #9
@@ -815,7 +815,36 @@ ins_loop:
 		bcc  ins_arrow
 
 ins_char:
-		jsr  insert_char
+		;; insert everything that has been typed already at once, because it
+		;; takes some time to move the rest of a long text
+		ldx  #0
+		stx  nkeys
+ins_more:
+		ldx  nkeys
+		sta  keybuf,x
+		inc  nkeys
+		cmp  #10
+		beq  ins_all			; (only as the last one)
+		cpx  #KEYMAX-1
+		beq  ins_all
+		clc						; non blocking
+		ldx  #stdin
+		jsr  fgetc
+		bcs  ins_all
+		cmp  #9
+		beq  ins_more
+		cmp  #10
+		beq  ins_more
+		cmp  #32
+		bcc  ins_other
+		cmp  #$7f
+		bcc  ins_more
+		cmp  #$a0
+		bcs  ins_more
+ins_other:
+		sta  rawkey				; for getkey
+ins_all:
+		jsr  insert_keys
 		jmp  ins_loop
 
 ins_backspace:
@@ -825,8 +854,7 @@ ins_backspace:
 		DECW(uins)
 		DECW(cur)
 		ldx  #1
-		ldy  #0
-		lda  (cur),y
+		jsr  get_cur
 		cmp  #10
 		bne  ins_bs1
 		ldx  #2
@@ -845,8 +873,7 @@ ins_bs1:
 ins_delete:
 		MOVW(cur,pos)
 		ldx  #1
-		ldy  #0
-		lda  (cur),y
+		jsr  get_cur
 		cmp  #10
 		bne  ins_del1
 		MOVW(cur,pp)			; (not the newline at the end of the text)
@@ -980,8 +1007,7 @@ m_bol:
 
 m_first_nonblank:
 		jsr  m_bol
-mfn1:	ldy  #0
-		lda  (cur),y
+mfn1:	jsr  get_cur
 		cmp  #32
 		beq  mfn2
 		cmp  #9
@@ -1016,8 +1042,7 @@ m_left:
 		rts
 
 m_right:
-		ldy  #0
-		lda  (cur),y
+		jsr  get_cur
 		cmp  #10
 		beq  m_ok
 		INCW(cur)
@@ -1055,8 +1080,7 @@ m_vertical:
 		lda  #0
 		sta  vcol
 		sta  vcol+1
-mvert1:	ldy  #0
-		lda  (cur),y
+mvert1:	jsr  get_cur
 		cmp  #10
 		beq  m_ok
 		jsr  next_column
@@ -1185,7 +1209,7 @@ mword2:	INCW(pp)
 mword3:	jsr  class				; skip blanks
 		cmp  #0
 		bne  mword5
-		lda  (pp),y
+		jsr  get_pp
 		cmp  #10
 		bne  mword4
 		lda  pp
@@ -1277,7 +1301,7 @@ mback1:	jsr  is_start
 mback2:	jsr  class
 		cmp  #0
 		bne  mback3
-		lda  (pp),y
+		jsr  get_pp
 		cmp  #10
 		bne  mback2b
 		jsr  is_bol
@@ -1314,8 +1338,7 @@ sbig1:	stx  bigword
 		;; > y=0
 
 class:
-		ldy  #0
-		lda  (pp),y
+		jsr  get_pp
 		cmp  #33
 		bcc  class0
 		ldx  bigword
@@ -1401,16 +1424,34 @@ hpat1:	rts
 
 		;; does the pattern match at pp? c=1: yes
 		;; (never looks behind the text, as that ends with a newline)
-match:	ldy  #0
-match1:	lda  pattern,y
-		beq  match2
-		cmp  (pp),y
+match:	jsr  get_pp
+		cmp  pattern
 		bne  match3
-		iny
-		bne  match1
-match2:	sec
-		rts
+		ldy  #0
+match1:	iny
+		lda  pattern,y
+		beq  match2
+		sta  mchar
+		tya
+		pha
+		clc
+		adc  pp
+		tay
+		lda  pp+1
+		adc  #0
+		cmp  cpage
+		beq  match1b
+		jsr  load_page
+match1b:
+		lda  cache,y
+		tax
+		pla
+		tay
+		cpx  mchar
+		beq  match1
 match3:	clc
+		rts
+match2:	sec
 		rts
 
 is_cursor:
@@ -1427,21 +1468,20 @@ iscur1:	rts
 
 		;; move pp to the newline at the end of its line
 line_end:
-		ldy  #0
-lend1:	lda  (pp),y
-		cmp  #10
+		ldy  pp
+lend1:	lda  pp+1
+		cmp  cpage
 		beq  lend2
+		jsr  load_page
+lend2:	lda  cache,y
+		cmp  #10
+		beq  lend3
 		iny
-		bne  lend1
+		bne  lend2
 		inc  pp+1
-		bne  lend1
-lend2:	tya
-		clc
-		adc  pp
-		sta  pp
-		bcc  lend3
-		inc  pp+1
-lend3:	rts
+		jmp  lend1
+lend3:	sty  pp
+		rts
 
 		;; move pp to the beginning of its line
 line_start:
@@ -1456,15 +1496,20 @@ lstart1:
 is_bol:
 		jsr  is_start
 		beq  isbol1
-		lda  pp
-		sta  qq
-		ldx  pp+1
-		dex
-		stx  qq+1				; qq=pp-256
-		ldy  #255
-		lda  (qq),y
+		ldy  pp
+		beq  isbol2
+		lda  pp+1
+isbol0:	dey
+		cmp  cpage
+		beq  isbol3
+		jsr  load_page
+isbol3:	lda  cache,y
 		cmp  #10
 isbol1:	rts
+isbol2:	lda  pp+1				; (last byte of the page before)
+		sec
+		sbc  #1
+		jmp  isbol0
 
 		;; z=1, if pp is the beginning of the text
 is_start:
@@ -1499,8 +1544,7 @@ get_column:
 		sta  vcol+1
 gcol1:	CMPW(pp,cur)
 		bcs  gcol2
-		ldy  #0
-		lda  (pp),y
+		jsr  get_pp
 		jsr  next_column
 		INCW(pp)
 		jmp  gcol1
@@ -1512,8 +1556,7 @@ fix_cursor:
 		bcc  fixc1
 		MOVW(tend,cur)
 		DECW(cur)
-fixc1:	ldy  #0
-		lda  (cur),y
+fixc1:	jsr  get_cur
 		cmp  #10
 		bne  fixc2
 		MOVW(cur,pp)
@@ -1603,54 +1646,234 @@ addd1:	rts
 
 		;; copy cnt bytes from sptr to dptr, to a lower address (or no overlap)
 copy_down:
-		ldy  #0
-		ldx  cnt+1
-		beq  cdown2
-cdown1:	lda  (sptr),y
-		sta  (dptr),y
-		iny
+		lda  cnt
+		ora  cnt+1
+		beq  cdown4
+		jsr  copy_size
+		lda  sptr+1				; don't go beyond the end of a bank
+		and  #$1f
+		cmp  #$1f
 		bne  cdown1
-		inc  sptr+1
-		inc  dptr+1
-		dex
-		bne  cdown1
-cdown2:	cpy  cnt
-		beq  cdown3
-		lda  (sptr),y
-		sta  (dptr),y
-		iny
+		lda  sptr
+		eor  #$ff
+		jsr  copy_limit
+cdown1:	lda  dptr+1
+		and  #$1f
+		cmp  #$1f
 		bne  cdown2
-cdown3:	rts
+		lda  dptr
+		eor  #$ff
+		jsr  copy_limit
+cdown2:	clc
+		jsr  copy_block
+		sec
+		lda  sptr
+		adc  csize
+		sta  sptr
+		bcc  cdown3
+		inc  sptr+1
+cdown3:	sec
+		lda  dptr
+		adc  csize
+		sta  dptr
+		bcc  copy_down
+		inc  dptr+1
+		jmp  copy_down
+cdown4:	rts
 
 		;; same, to a higher address
 copy_up:
-		lda  sptr+1				; start with the last page
-		clc
-		adc  cnt+1
-		sta  sptr+1
-		lda  dptr+1
-		clc
-		adc  cnt+1
-		sta  dptr+1
-		ldy  cnt
-		beq  cup2
-cup1:	dey
-		lda  (sptr),y
-		sta  (dptr),y
-		cpy  #0
-		bne  cup1
-cup2:	ldx  cnt+1
-		beq  cup4
-cup3:	dec  sptr+1
-		dec  dptr+1
-cup3b:	dey
-		lda  (sptr),y
-		sta  (dptr),y
-		cpy  #0
-		bne  cup3b
-		dex
+		ADDW(sptr,cnt,sptr)
+		DECW(sptr)				; last byte
+		ADDW(dptr,cnt,dptr)
+		DECW(dptr)
+cup1:	lda  cnt
+		ora  cnt+1
+		beq  cdown4
+		jsr  copy_size
+		lda  sptr+1
+		and  #$1f
+		bne  cup2
+		lda  sptr
+		jsr  copy_limit
+cup2:	lda  dptr+1
+		and  #$1f
 		bne  cup3
-cup4:	rts
+		lda  dptr
+		jsr  copy_limit
+cup3:	lda  sptr				; first byte of this block
+		sec
+		sbc  csize
+		sta  sptr
+		bcs  cup4
+		dec  sptr+1
+cup4:	lda  dptr
+		sec
+		sbc  csize
+		sta  dptr
+		bcs  cup5
+		dec  dptr+1
+cup5:	sec
+		jsr  copy_block
+		DECW(sptr)
+		DECW(dptr)
+		jmp  cup1
+
+		;; csize = number of bytes - 1
+copy_size:
+		ldx  #$ff
+		lda  cnt+1
+		bne  csize1
+		ldx  cnt
+		dex
+csize1:	stx  csize
+		rts
+copy_limit:
+		cmp  csize
+		bcs  csize2
+		sta  csize
+csize2:	rts
+
+		;; copy csize+1 bytes and subtract them from cnt, c=1: last byte first
+copy_block:
+		php
+		lda  sptr
+		sta  bp
+		lda  sptr+1
+		jsr  map_page
+		sta  bp+1
+		sty  bp+2
+		lda  dptr
+		sta  bp+3
+		lda  dptr+1
+		jsr  map_page
+		sta  bp+4
+		sty  bp+5
+		ldx  csize
+		inx
+		stx  bp+6
+		lda  #$ff
+		sta  cpage				; (cache isn't valid any more)
+		clc
+		lda  cnt
+		sbc  csize
+		sta  cnt
+		bcs  cblk1
+		dec  cnt+1
+cblk1:	plp
+		ldx  #bp
+		jmp  lkf_bank_copy
+
+		;; address of page A of the text
+		;; > A=page in the window, Y=bank
+map_page:
+		pha
+		lsr  a
+		lsr  a
+		lsr  a
+		lsr  a
+		lsr  a
+		tay
+		lda  banks,y
+		tay
+		pla
+		and  #$1f
+		ora  #$a0
+		rts
+
+		;; get character at pp or cur
+		;; > y=0 (X unchanged)
+get_pp:	lda  pp+1
+		cmp  cpage
+		beq  getpp1
+		jsr  load_page
+getpp1:	ldy  pp
+		lda  cache,y
+		ldy  #0
+		rts
+
+get_cur:
+		lda  cur+1
+		cmp  cpage
+		beq  getcur1
+		jsr  load_page
+getcur1:
+		ldy  cur
+		lda  cache,y
+		ldy  #0
+		rts
+
+		;; store character A at (X), X=address of pointer
+store:
+		sta  sbyte
+		lda  1,x
+		cmp  cpage
+		bne  store1
+		ldy  0,x
+		lda  sbyte
+		sta  cache,y
+store1:	lda  0,x
+		sta  bp+3
+		lda  1,x
+		jsr  map_page
+		sta  bp+4
+		sty  bp+5
+		bit  sbyte
+sbyte_ref equ *-2
+		lda  sbyte_ref
+		sta  bp
+		lda  sbyte_ref+1
+		sta  bp+1
+		lda  #0
+		sta  bp+2
+		lda  #1
+		sta  bp+6
+		ldx  #bp
+		clc
+		jmp  lkf_bank_copy
+
+		;; read page A of the text into the cache (X,Y unchanged)
+load_page:
+		sta  cpage
+		stx  lpx
+		sty  lpy
+		jsr  map_page
+		sta  bp+1
+		sty  bp+2
+		bit  cache
+cache_ref equ *-2
+		lda  cache_ref
+		sta  bp+3
+		lda  cache_ref+1
+		sta  bp+4
+		lda  #0
+		sta  bp
+		sta  bp+5
+		sta  bp+6
+		ldx  #bp
+		clc
+		jsr  lkf_bank_copy
+		ldx  lpx
+		ldy  lpy
+		rts
+
+		;; write cache to page A of the text
+store_page:
+		sta  cpage
+		jsr  map_page
+		sta  bp+4
+		sty  bp+5
+		lda  cache_ref
+		sta  bp
+		lda  cache_ref+1
+		sta  bp+1
+		lda  #0
+		sta  bp+2
+		sta  bp+3
+		sta  bp+6
+		ldx  #bp
+		clc
+		jmp  lkf_bank_copy
 
 		;; make room for len bytes at pos (c=1: not enough memory)
 open_gap:
@@ -1752,7 +1975,8 @@ delete_range:
 		;; no text left, add an empty line
 		ldy  #0
 		lda  #10
-		sta  (buf),y
+		ldx  #buf
+		jsr  store
 		INCW(tend)
 		inc  uins
 delr1:	clc
@@ -1776,10 +2000,15 @@ ctop1:	rts
 
 		;; insert A at the cursor, part of the current change
 insert_char:
-		sta  ichar
+		sta  keybuf
+		lda  #1
+		sta  nkeys
+
+		;; insert nkeys characters from keybuf (newline only as the last one)
+insert_keys:
 		MOVW(len,ilen)
 		MOVW(cur,pos)
-		lda  #1
+		lda  nkeys
 		sta  len
 		lda  #0
 		sta  len+1
@@ -1788,13 +2017,22 @@ insert_char:
 		MOVW(ilen,len)
 		jmp  no_memory
 insc1:	MOVW(ilen,len)
-		ldy  #0
-		lda  ichar
-		sta  (cur),y
+		lda  #0
+		sta  ikey
+insc1b:	ldx  ikey
+		lda  keybuf,x
+		ldx  #cur
+		jsr  store
 		INCW(cur)
 		INCW(uins)
+		inc  ikey
+		lda  ikey
+		cmp  nkeys
+		bne  insc1b
 		ldx  #1
 		stx  modified
+		ldy  ikey
+		lda  keybuf-1,y
 		cmp  #10
 		bne  insc2
 		stx  dirty_prev			; line above the cursor has changed, too
@@ -2005,8 +2243,7 @@ draw_line:
 draw1:	lda  #0
 		sta  vcol
 		sta  vcol+1
-draw2:	ldy  #0
-		lda  (pp),y
+draw2:	jsr  get_pp
 		pha
 		INCW(pp)
 		pla
@@ -2149,18 +2386,30 @@ show_size:
 		;; num=number of newlines before qq
 count_lines:
 		lda  #0
+		sta  clin_cmp
 		sta  num
 		sta  num+1
 		MOVW(buf,pp)
-clin1:	CMPW(pp,qq)
-		bcs  clin3
-		ldy  #0
-		lda  (pp),y
-		cmp  #10
+clin1:	lda  pp+1
+		cmp  qq+1
 		bne  clin2
+		lda  qq
+		beq  clin3
+		sta  clin_cmp			; last page, only up to qq
+clin2:	lda  pp+1
+		jsr  load_page
+		ldy  #0
+clin4:	lda  cache,y
+		cmp  #10
+		bne  clin5
 		INCW(num)
-clin2:	INCW(pp)
-		jmp  clin1
+clin5:	iny
+		cpy  clin_cmp
+		bne  clin4
+		lda  pp+1
+		inc  pp+1
+		cmp  qq+1
+		bne  clin1
 clin3:	rts
 
 ;----------------------------------------------------------------------------
@@ -2175,10 +2424,16 @@ getkey:
 		ldx  #0
 		stx  pushed
 		beq  gkey_end
-gkey1:	sec
+gkey1:	lda  rawkey
+		beq  gkey1b
+		ldx  #0
+		stx  rawkey
+		beq  gkey1c
+gkey1b:	sec
 		ldx  #stdin
 		jsr  fgetc
 		bcs  gkey_err
+gkey1c:
 		cmp  #27
 		bne  gkey_end
 		clc						; single <ESC> or a cursor key ?
@@ -2426,14 +2681,20 @@ load1:	ldx  fd
 		inx
 		cpx  bend+1
 		bcs  load_toobig
-		ldy  #0
+		ldy  tend
 		pla
-		sta  (tend),y
-		INCW(tend)
+		sta  cache,y
+		inc  tend
+		bne  load1
+		lda  tend+1
+		jsr  store_page
+		inc  tend+1
 		jmp  load1
 
 load2:	cmp  #lerr_eof
 		bne  load_fail
+		lda  tend+1
+		jsr  store_page			; (last page isn't full)
 		ldx  fd
 		jsr  fclose
 
@@ -2450,7 +2711,8 @@ load3:	MOVW(tend,pp)
 		beq  load5
 load4:	ldy  #0
 		lda  #10
-		sta  (tend),y
+		ldx  #tend
+		jsr  store
 		INCW(tend)
 load5:	rts
 
@@ -2532,9 +2794,9 @@ save5:	lda  sname_ref
 		jmp  save4
 
 save6:	stx  fd
+		SAY(txt_saving)
 		MOVW(buf,pp)
-save7:	ldy  #0
-		lda  (pp),y
+save7:	jsr  get_pp
 		ldx  fd
 		sec
 		jsr  fputc
@@ -2558,8 +2820,9 @@ save8:	ldx  fd
 		sec
 		jsr  fgetc
 		bcs  save_close_err
-		ldy  #0
-		cmp  (pp),y
+		sta  mchar
+		jsr  get_pp
+		cmp  mchar
 		bne  save_verify
 		INCW(pp)
 		jsr  at_end
@@ -2567,6 +2830,7 @@ save8:	ldx  fd
 		ldx  fd
 		jsr  fclose
 
+		jsr  clear_status
 		SAY(sname)
 		SAY(txt_written)
 		jsr  show_size
@@ -2640,6 +2904,7 @@ txt_scrolldown:	.text 27,"M",0
 
 txt_insert:		.text "-- INSERT --",0
 txt_noname:		.text "No file name",0
+txt_saving:		.text "Saving...",0
 txt_new:		.text " [new file]",0
 txt_modified:	.text " [modified]",0
 txt_line:		.text ": line ",0
@@ -2678,6 +2943,14 @@ ex_quit:	.byte 0
 own_file:	.byte 0
 retry:		.byte 0
 input_major:	.byte 0
+banks:		.buf 8				; RAM banks with the text
+cpage:		.byte $ff			; page of the text, that is in the cache
+csize:		.byte 0
+sbyte:		.byte 0
+mchar:		.byte 0
+lpx:		.byte 0
+lpy:		.byte 0
+clin_cmp:	.byte 0
 fd:			.byte 0
 wx:			.byte 0
 wy:			.byte 0
@@ -2688,11 +2961,20 @@ gcol:		.byte 0
 llen:		.byte 0
 wclass:		.byte 0
 ichar:		.byte 0
+rawkey:		.byte 0				; key read in advance or 0
+nkeys:		.byte 0
+ikey:		.byte 0
+keybuf:		.buf KEYMAX
 ins_dirty:	.byte 0
 digits:		.byte 0
 cset1:		.byte 0
 ilen:		.word 0
 num:		.word 0
 count1:		.word 0
+hoffs:		.word 0				; first visible column
+wcol:		.word 0				; column, where j and k want to go to
+upos:		.word 0				; (see above)
+uins:		.word 0
+cache:		.buf 256			; copy of one page of the text
 
 end_of_code:

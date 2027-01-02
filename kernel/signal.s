@@ -50,7 +50,7 @@ _kill:	cpx  #32				; kill process X=ipid (exitcode $7f)
 		ldy  #tsp_stsize
 		sta  (tmpzp),y			; new stacksize is 7 (mem,y,x,a,sr,pcl,pch)
 		ldy  #256-7
-		lda  #MEMCONF_USER		; use default memory configuration
+		lda  task_bank,x		; RAM bank of the task
 		sta  (tmpzp),y
 		iny
 		lda  #lerr_killed		; exitcode for 'killed in action'

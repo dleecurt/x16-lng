@@ -17,9 +17,10 @@ the "wait" state. "wcons" means the process is waiting for input from the user (
 busy processes.<br>
 "Time" is the CPU time consumes by the process so far. The unit is CPU ticks (eg. 1/985000s) printed in hexadecimals.<br>
 "PPID" is the ID of the parent process.<br>
-"ID" is the internal (short-) ID of the process, it is in the range 0..15.<br>
+"ID" is the internal (short-) ID of the process, it is in the range 0..31.<br>
 "FP" flags and priority.<br>
-"MEM" the number of allocated internal memory pages.<br>
+"MEM" the number of allocated pages (256 bytes) of the fixed memory.<br>
+"BK" the number of allocated RAM banks (8192 bytes).<br>
 </p>
 
 </body></html>

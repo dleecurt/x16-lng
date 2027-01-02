@@ -5,9 +5,10 @@
 		;;  slow - n concurrent pages (best fit)
 		;;  fast - a single page
 
-		;; depending on a flag some shared pages can be disabled
-		;; (if a process does direct access to hardware, it might not
-		;; want to get RAM that is hidden under the I/O area)
+		;; The memory for a single task is allocated in its own RAM bank, if
+		;; possible. This is only done, if the usage code is the IPID of the
+		;; current task and if "no I/O" mode isn't set. So use this mode for
+		;; everything that other tasks have to access, too.
 
 #include <config.h>
 #include <system.h>
@@ -63,11 +64,32 @@ mpalloc:
 		sty  tmpzp+5			; Y was mode
 		jsr  locktsw
 		plp
+		tya
+		bmi  mpa_fixed
+		cpx  lk_ipid
+		bne  mpa_fixed
+		;; try RAM bank first
+		jsr  win_sync
+		jsr  locktsw			; (stay locked, if there isn't enough memory)
+		ldx  #$a0
+		ldy  #20
+		jsr  mpa_search
+		bcs  mpa_fixed
+		jsr  unlocktsw			; (X unchanged)
+		clc
+		rts
+
+mpa_fixed:
+		ldx  #0					; current page
+		ldy  #0					; current map offset
+		lda  #$80
+		sta  tmpzp+5			; don't try the RAM bank again
+
+mpa_search:
 		lda  #$ff				; prepare for search
 		sta  tmpzp+2			; size of smallest chunk = 255
-		ldx  #0					; current page
-		stx  tmpzp+3			; (initialize best location)
-		ldy  #0					; current map offset
+		lda  #0
+		sta  tmpzp+3			; (initialize best location)
 		clc						; search for next free page
 		
 	-	lda  lk_memmap,y
@@ -247,6 +269,10 @@ spalloc:
 		ldx  #31				; 32 map-bytes to scan
 		tya
 		bmi  spa_noio
+		lda  tmpzp
+		cmp  lk_ipid
+		bne  spa_noio
+		jsr  win_sync			; (RAM bank is found first)
 
 	-	lda  lk_memmap,x
 		bne  +					; hey, there is a page...
@@ -308,7 +334,16 @@ spa_noio:
 		;; < X=start page
 		;; calls:		pfree
 free:
-		lda  lk_ipid
+		cpx  #$a0
+		bcc  +
+		jsr  locktsw
+		jsr  win_sync
+		lda  lk_memown,x
+		jsr  free_unlock
+		cmp  lk_ipid
+		bne  ill_free
+		beq  pfree
+	+	lda  lk_ipid
 		cmp  lk_memown,x		; (is a sanity check)
 		bne  ill_free
 		cpx  lk_tsp+1			; (another sanity check)
@@ -329,7 +364,17 @@ ill_free:
 		;; calls:		unlocktsw
 		
 
+free_unlock:					; (keeps A)
+		pha
+		jsr  unlocktsw
+		pla
+		rts
+
 pfree:	jsr  locktsw
+		cpx  #$a0
+		bcc  +
+		jsr  win_sync
+	+
 	-	lda  lk_memnxt,x		; is area already free (or fixed) ?
 		pha						; remember next page
 		lda  #1					; set mid and owner to default values (free)

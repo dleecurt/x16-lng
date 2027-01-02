@@ -1023,8 +1023,12 @@ fs_iec_freaddir:
 		bne  +
 		ldx  syszp+3			; end of this page
 		sty  syszp+2
+		jsr  locktsw			; (page may be in a RAM bank)
+		jsr  win_sync
 		lda  lk_memnxt,x
 		sta  syszp+3
+		jsr  unlocktsw
+		lda  syszp+3
 		ldy  #iecsmb_dircur
 		sta  (syszp),y
 		tax
@@ -1113,7 +1117,7 @@ _load_loop:
 		adc  syszp+2
 		bcc  +++
 	+	ldx  lk_ipid
-		ldy  #$80
+		ldy  #0
 		jsr  spalloc
 		lda  #lerr_outofmem
 		bcs  _load_end
@@ -1123,9 +1127,12 @@ _load_loop:
 		sta  syszp+2
 		tya
 		beq  +
+		jsr  locktsw
+		jsr  win_sync
 		txa
 		sta  lk_memnxt,y		; append page to the previous one
-		bne  ++
+		jsr  unlocktsw
+		jmp  ++
 	+	txa
 		ldy  #iecsmb_dirpage	; first page
 		sta  (syszp),y

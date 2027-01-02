@@ -33,7 +33,7 @@
 		.org start_of_code
 		
 		.byte >LNG_MAGIC,   <LNG_MAGIC
-		.byte >LNG_VERSION, <LNG_VERSION
+		.byte >LNG_VERSION_RES, <LNG_VERSION_RES
 		.byte >(end_of_code-start_of_code+255)
 		.byte >start_of_code
 
