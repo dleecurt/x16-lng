@@ -26,6 +26,7 @@
 #define TAG_A      5
 #define TAG_B      6
 #define TAG_BR     7
+#define TAG_PRE    8
 
 #define LINELENMAX    80			; (change later)
 
@@ -85,7 +86,7 @@ parse_commandline:
 		lda  (userzp),y
 		bne  -
 		ldx  #0
-	-	lda  default_file+4,x	; (points to ".html",$00)
+	-	lda  default_file+11,x	; (points to ".html",$00)
 		sta  (userzp),y
 		iny
 		inx
@@ -93,10 +94,27 @@ parse_commandline:
 		bne  -
 		lda  userzp+2
 		ldy  userzp+1
-	-	ldx  #fmode_ro
+		ldx  #fmode_ro
 		jsr  fopen				; open file
+		bcc  +
+		ldy  userzp+2			; not in this directory, try the root
+		ldx  #7
+	-	lda  (userzp),y
+		sta  root_file,x
+		iny
+		inx
+		cpx  #56
+		bcs  howto
+		cmp  #0
+		bne  -
+		bit  root_file
+root_file_ref equ *-2
+		lda  root_file_ref
+		ldy  root_file_ref+1
+	-	ldx  #fmode_ro
+		jsr  fopen
 		nop
-		stx  instream
+	+	stx  instream
 		rts
 
 		bit  default_file
@@ -192,6 +210,8 @@ got_tag:
 		beq  got_titletag
 		cmp  #TAG_BR
 		beq  got_brtag
+		cmp  #TAG_PRE
+		beq  got_pretag
 	-	jmp  nchar
 		
 		lda  #0					; (error code, 0 for "no error")
@@ -235,7 +255,78 @@ got_brtag:
 		jsr  update_line
 		jmp  break_line
 		
-build_line:
+		;; preformatted text
+got_pretag:
+		tya
+		bne  pre_end
+		jsr  update_line
+		lda  #$80
+		sta  preflag
+		lda  #$40				; ignore newline right after <pre>
+		sta  prestate
+		jmp  break_line2
+pre_end:
+		lda  #0					; (next tag does the newline)
+		sta  preflag
+		lda  #$80
+		sta  spaceflag
+		jmp  nchar
+
+pre_char:
+		cmp  #$0a
+		bne  pre_out
+		bit  prestate
+		bvs  pre_first
+		bpl  pre_wait
+		jsr  put_newline
+pre_wait:
+		lda  #$80				; newline is printed before the next line
+		SKIP_WORD
+pre_first:
+		lda  #0
+		sta  prestate
+		jmp  get_schar
+pre_out:
+		pha
+		bit  prestate
+		bpl  pre_out2
+		jsr  put_newline
+pre_out2:
+		lda  #0
+		sta  prestate
+		pla
+		sec
+		ldx  #stdout
+		jsr  fputc
+		nop
+		jmp  get_schar
+
+put_newline:
+		lda  #$0a
+		sec
+		ldx  #stdout
+		jmp  fputc
+
+		;; &lt; &gt; &amp;
+get_entity:
+		jsr  getc
+		pha
+ent_skip:
+		jsr  getc
+		cmp  #59				; ";"
+		bne  ent_skip
+		pla
+		cmp  #"l"
+		beq  ent_lt
+		cmp  #"g"
+		beq  ent_gt
+		lda  #"&"
+		rts
+ent_lt:	lda  #"<"
+		rts
+ent_gt:	lda  #">"
+		rts
+
 		
 getc:	sec
 		ldx  instream
@@ -256,6 +347,12 @@ get_schar:
 		jsr  getc
 		cmp  #"<"
 		beq  gettag
+		cmp  #"&"
+		bne  no_entity
+		jsr  get_entity
+no_entity:
+		bit  preflag
+		bmi  pre_char
 		cmp  #33
 		bcc  isspace
 		ldy  #0
@@ -387,6 +484,8 @@ found:	sty  userzp
 		ident(help,2.0)
 instream:		.byte 0
 spaceflag:		.byte 0
+preflag:		.byte 0			; $80: inside of <pre>
+prestate:		.byte 0			; $80: newline is pending, $40: nothing printed yet
 				
 taglist:
 		.text "title",0			; 1 - title text
@@ -396,6 +495,7 @@ taglist:
 		.text "a",0				; 5 - hyperlink
 		.text "b",0				; 6 - bold
 		.text "br",0			; 7 - break
+		.text "pre",0			; 8 - preformatted text
 		.byte 0
 
 attrlist:
@@ -404,7 +504,10 @@ attrlist:
 		.byte 0
 
 default_file:
-		.text "help.html",0
+		.text "/disk8/help.html",0
+root_file:
+		.text "/disk8/"
+		.buf 50
 		
 		;; help text to print on error
 		

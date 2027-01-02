@@ -56,7 +56,7 @@
 		cset   equ userzp+58	; count has been given
 
 		ZPSIZE equ 59
-		MAXNAME equ 31
+		MAXNAME equ 79
 		MAXLINE equ 60
 
 #begindef MOVW(from,into)

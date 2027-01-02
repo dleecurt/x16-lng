@@ -59,6 +59,7 @@ tee_fread:
 		sec					 
 		ldx tee_file
 		jsr fputc
+		nop						; exit on error
 		jmp tee_fread
 
 tee_ferror:	

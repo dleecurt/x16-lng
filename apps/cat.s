@@ -12,6 +12,7 @@
 #include <system.h>
 #include <kerrors.h>
 #include <stdio.h>
+#include <fs.h>
 
 		start_of_code equ $1000
 
@@ -35,13 +36,22 @@ LINEMAX	equ	80
 		jsr lkf_set_zpsize
 
 ; Get terminal width, console doesn't autoscroll yet
+; (only for consoles, files and pipes get the data unchanged)
 
+		ldx  #stdout
+		jsr  lkf_fgetdevice
+		cpy  #MAJOR_CONSOLE
+		beq  is_term
+		cpy  #MAJOR_USER
+		bne  no_term
+is_term:
 		ldy  #tsp_termwx
 		lda  (lk_tsp),y		; get terminal width
 		cmp  #LINEMAX+1
 		bcc  +
 		lda  #LINEMAX		; (upper limit)
 	+	sta  linelen+1
+no_term:
 
 ; Process cmd line options
 
@@ -196,6 +206,9 @@ disp_char:
 	+	sec				; Output char
 		ldx #stdout
 		jsr fputc
+		nop				; exit on error
+		lda linelen+1
+		beq +			; (not a console)
 		inc column+1	; Next char on last column?
 column:
 		lda #00			; Self modified
@@ -206,6 +219,7 @@ linelen:
 		sec					 
 		ldx #stdout
 		jsr fputc
+		nop
 		lda #0
 		sta column+1
 	+	rts

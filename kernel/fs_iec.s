@@ -10,7 +10,7 @@
 #include <fs.h>
 #include <zp.h>
 
-# define FILENAME_MAX 24		; (room for a short path, see HAVE_PATH)
+# define FILENAME_MAX 64		; (including the path)
 
 		.global fs_iec_fopen
 		.global fs_iec_fopendir
@@ -94,6 +94,7 @@ readout_errchannel:
 		and  #$0f
 		adc  byte_count
 		sta  byte_count			; CBM error number
+		sta  cbm_error
 		beq  ++					; no error, then skip
 
 		;; translate CBM into LNG errorcode
@@ -107,20 +108,21 @@ readout_errchannel:
 	+	lda  #lerr_ioerror	
 		sta  byte_count
 
-		;; print error message
-		jsr  get_byte
-	-	jsr  get_byte
-		bcs  +
-		lda  status
-		beq  -
-
 	+
 		;; read until the end, otherwise the next message won't start with
-		;; its first byte
+		;; its first byte. (the 5th last byte is the last digit of the
+		;; number of files that have been deleted: ",nn,nn",13)
 	-	lda  status
 		bne  +
+		ldx  #0
+	-	lda  cbm_tail+1,x
+		sta  cbm_tail,x
+		inx
+		cpx  #6
+		bne  -
 		jsr  get_byte
-		jmp  -
+		sta  cbm_tail+6
+		jmp  --
 	+	lda  #0					; (EOF is no error)
 		sta  status
 		sei
@@ -175,22 +177,15 @@ fs_iec_fopen:
 		bcs  illdev
 
 		stx  syszp+3
-		jsr  enter_atomic
-
-		ldy  #0
-		sty  fopen_flags		; clear all fopen-flags
-
-	-	lda  (syszp),y
-		jsr  unix2cbm
-		cmp  #0
-		sta  filename,y
-		beq  +
-		iny
-		cpy  #FILENAME_MAX
-		bne  -
-		lda  (syszp),y
-		beq  +
-name_too_long:					; (cut off it might be another file)
+		jsr  dos_begin
+		ldx  #0
+		stx  fopen_flags		; clear all fopen-flags
+		jsr  copy_name
+		bcs  name_too_long
+		txa
+		tay
+		bne  +
+name_too_long:					; (or illegal)
 		jsr  leave_atomic
 		lda  #lerr_nosuchfile
 		jmp  catcherr
@@ -237,9 +232,6 @@ _raw_fopen:
 		;; directories can only be read through channel 0
 		bit  fopen_flags
 		bpl  +
-		lda  dir_open
-		bne  toomanyf			; (only one at a time)
-		inc  dir_open
 		ldy  #0
 		beq  ++
 	+
@@ -330,9 +322,12 @@ _oerr1:
 		and  #$0f
 		tay
 		ldx  ch_device
-		jsr  free_secadr		
-		jsr  leave_atomic
+		jsr  free_secadr
 		lda  byte_count			; (error code)
+		pha
+		jsr  dos_root
+		jsr  leave_atomic
+		pla
 		jmp  catcherr
 
 		;; there are two ways to check, if fopen has been successfull
@@ -356,12 +351,15 @@ _oerr1:
 	+	ldy  #iecsmb_status
 		lda  #0
 		sta  (syszp),y
+		bit  fopen_flags
+		bpl  leave_all
+		jsr  dir_load
 leave_all:
+		jsr  dos_root			; (if a directory has been opened)
 		jsr  leave_atomic
 
 		;; we're ready for get_byte
 
-	-	
 		SPEED_MAX				; switch to fast mode
 		jsr  enable_nmi
 #ifndef ALWAYS_SZU
@@ -378,34 +376,61 @@ leave_all:
 		clc
 		rts
 
+		;; > A=0 or error code (last bytes couldn't be written)
 fs_iec_fclose:
+		ldy  #iecsmb_dirstate
+		lda  (syszp),y
+		bpl  fclose_file
+		ldy  #iecsmb_dirpage	; free all pages of the directory
+		lda  (syszp),y
+		beq  +
+		tax
+		jsr  pfree
+	+	lda  #0
+		rts
+
+fclose_file:
 		jsr  enter_atomic
-		jsr  disable_nmi
-		SPEED_1MHZ				; switch to 1MHz
 		jsr  close_channel
+		lda  #0
+		pha
 		ldy  #fsmb_flags
 		lda  (syszp),y
 		and  #fflags_write
 		beq  +
 		jsr  write_behind
+		ldy  #iecsmb_status
+		lda  (syszp),y
+		beq  +
+		pla
+		lda  #lerr_ioerror
+		pha
 	+
 		ldy  #iecsmb_secadr
 		lda  (syszp),y
 		sta  ch_secadr
 		ldy  #fsmb_minor
 		lda  (syszp),y
-		sta  ch_device		
-		jsr check_64net2_flag
+		sta  ch_device
 		jsr  close_iec_file
-		SPEED_MAX				; switch to fast mode
-		jsr  enable_nmi
 		lda  ch_secadr
 		and  #$0f
 		tay
 		ldx  ch_device
 		jsr  free_secadr
-		jsr  leave_atomic
-		jmp  -
+		ldy  #fsmb_flags
+		lda  (syszp),y
+		and  #fflags_write
+		beq  +
+		jsr  readout_errchannel	; (disc full?)
+		beq  +
+		tax
+		pla
+		txa
+		pha
+	+	jsr  leave_atomic
+		pla
+		rts
 
 fs_iec_fgetc:
 		jsr  _get_buffered
@@ -492,6 +517,9 @@ write_behind:
 		;; be reported some bytes too late.
 fs_iec_fputc:
 		jsr  enter_atomic
+		ldy  #iecsmb_status		; (don't try again after an error, the
+		lda  (syszp),y			;  DOS would search the whole disc for
+		bne  get_ioerr			;  free space every time)
 		ldy  #iecsmb_rend
 		lda  (syszp),y
 		tay
@@ -597,15 +625,12 @@ alloc_secadr:
 		;; X=ch_device (range 8..15), Y=secadr (range 2..9, 0=directory)
 free_secadr:
 		cpy  #0
-		bne  +
-		sty  dir_open
-		rts
-	+
+		beq  +
 		lda  btab2r-2,y
 		eor  #$ff
 		and  adrmap-8,x
 		sta  adrmap-8,x
-		rts
+	+	rts
 
 		;; pass local semaphore
 enter_atomic:
@@ -635,79 +660,254 @@ fs_iec_fcmd:
 		bcc  --
 		cpx  #16
 		bcs  --
-		lda  syszp+2
-		cmp  #fcmd_del
-		beq  +
-		cmp  #fcmd_chdir
-		bne  -
-
-	+	pha
 		stx  syszp+3
-		jsr  enter_atomic
-		ldy  #0
-	-	lda  (syszp),y
-		beq  +
-		iny
-		cpy  #FILENAME_MAX+1
-		bne  -
-		pla
-		jmp  name_too_long
-	+
-		jsr  disable_nmi
-		SPEED_1MHZ				; switch to 1MHz mode
-		jsr  close_channel
+		lda  syszp+2
+		cmp  #fcmd_rename+1
+		bcs  -
+		tax
+		lda  cmd_len,x
+		beq  -					; not implemented
 
-		ldx  syszp+3
-		stx  ch_device
-		jsr check_64net2_flag
-
-		;; open-name is command
-
-		pla
-		cmp  #fcmd_chdir
-		beq  _chdir
-
-_del:		lda  #83				; "s"
+		jsr  dos_begin
+		lda  syszp+2
+		asl  a
+		tax
+		lda  cmd_tab,x			; name of command (1 or 2 characters)
 		sta  filename
-		ldx  #1
-		bne  +
-_chdir:		lda  #67				; "c"
-		sta  filename
-		lda  #68				; "d"
+		lda  cmd_tab+1,x
 		sta  filename+1
-		ldx  #2
-	+	lda  #58				; ":"
+		ldx  syszp+2
+		lda  cmd_len,x
+		tax
+		lda  #58				; ":"
 		sta  filename,x
 		inx
-		ldy  #0
-	-	lda  (syszp),y
-		jsr  unix2cbm
-		cmp  #0
-		sta  filename,x
-		beq  +
-		iny
-		inx
-		cpy  #FILENAME_MAX
-		bne  -
-	+	txa
-		tay
-		jsr  readout_errchannel+2
-		pha
-		jsr  leave_atomic
-		SPEED_MAX				; switch to fast mode
-		jsr  enable_nmi
-		pla
+
+		lda  syszp+2
+		cmp  #fcmd_rename
 		bne  +
+		lda  #"="				; two names
+		sta  name_sep
+		jsr  copy_name_sep
+		bcs  name_too_long
+		cpx  name_base
+		beq  name_too_long
+		lda  (syszp),y
+		beq  name_too_long		; 2nd name is missing
+		sta  filename,x
+		inx
+		iny
+		jsr  copy_name_2
+		jmp  ++
+	+	jsr  copy_name
+	+	bcs  name_too_long
+		cpx  name_base
+		beq  name_too_long
+		txa
+		tay
+		jsr  send_command
+		bne  +
+		lda  syszp+2			; rmdir returns "file deleted", too. But
+		cmp  #fcmd_rmdir		; the DOS doesn't complain, if it is not
+		bne  ++					; empty
+		lda  cbm_error
+		beq  ++
+		lda  cbm_tail+1
+		ora  cbm_tail+2
+		and  #$0f
+		bne  ++
+		lda  #lerr_fileexists
+	+	pha
+		jsr  leave_atomic
+		pla
+		jmp  catcherr
+	+	jsr  leave_atomic
 		clc
 		rts
 
-	+	lda  byte_count
-		SKIP_WORD
-	-	lda  #lerr_deverror
-		SKIP_WORD
-	-	lda  #lerr_nosuchdir
-_jtocatcherr:
+cmd_illdev:
+		lda  #lerr_deverror
 		jmp  catcherr
+
+		;; (del, chdir, mkdir, rmdir, fsck, rename)
+cmd_len:	.byte 1,0,2,2,0,1
+cmd_tab:	.byte 83,0, 0,0, 77,68, 82,68, 0,0, 82,0
+
+		;; send command "filename" (Y=length) to device syszp+3 (ch_device)
+		;; > A=error code (Z), cbm_error
+send_command:
+		lda  syszp+3
+send_command_dev:
+		sta  ch_device
+		tya
+		pha
+		jsr  close_channel
+		pla
+		tay
+		jmp  readout_errchannel+2
+
+		;; The current directory of the DOS is always the root directory,
+		;; LNG has got one for every process (PWD). But the DOS of the emulator
+		;; (HostFS) can only list its current directory, so it is changed
+		;; while reading a directory.
+
+		;; Begin of every operation that needs a name. (doesn't return, if
+		;; there is an error)
+		;; The DOS of the SD card can only handle 4 open files. If there are
+		;; more, fopen fails without any error message, but other commands
+		;; don't. So "cd:/" is also used to find out, if there is a free one.
+		;; Wait some time for it, loading a program doesn't take long.
+		;; < syszp+3=device, changes: syszp+4
+dos_begin:
+		lda  #20
+		sta  syszp+4
+dos_retry:
+		jsr  enter_atomic
+		lda  syszp+3
+		sta  dir_device
+		jsr  dos_root_now
+		cmp  #lerr_toomanyfiles
+		bne  dos_ready
+		jsr  leave_atomic
+		dec  syszp+4
+		beq  dos_busy
+		ldx  #16				; (1/4 second)
+		ldy  #0
+		jsr  sleep
+		jmp  dos_retry
+dos_busy:
+		pla
+		pla
+		lda  #lerr_toomanyfiles
+		jmp  catcherr
+
+dos_root:
+		lda  dos_cwd
+		beq  dos_ready
+dos_root_now:
+		lda  #47				; "cd:/"
+		sta  filename+3
+		ldy  #4
+		jsr  dos_cd
+		ldx  #0
+		stx  dos_cwd
+dos_ready:
+		rts
+
+		;; > c=1 error
+dos_enter:
+		lda  #1					; (if something goes wrong, it will be
+		sta  dos_cwd			; corrected by the next dos_root)
+		ldx  #$ff
+	-	inx
+		lda  dir_path,x
+		sta  filename+3,x
+		bne  -
+		txa
+		clc
+		adc  #3
+		tay
+dos_cd:
+		lda  #67				; "cd:"
+		sta  filename
+		lda  #68
+		sta  filename+1
+		lda  #58
+		sta  filename+2
+		lda  dir_device
+		jsr  send_command_dev
+		cmp  #1
+		rts
+
+		;; copy name from syszp and simplify the path
+		;; "/", ":" separate components, "." and ".." are resolved
+		;; < X=position in "filename"
+		;; > X=position after the name (zero terminated), Y=position in syszp
+		;; > c=1: illegal name. Wildcards are never allowed, because the DOS
+		;;        would do something with the first (or all) matching files
+copy_name:
+		ldy  #0
+		sty  name_sep
+		jmp  copy_name_2
+copy_name_sep:
+		ldy  #0
+copy_name_2:
+		stx  name_base
+cn_next:
+		lda  (syszp),y
+		beq  cn_end
+		cmp  name_sep
+		beq  cn_end
+		iny
+		cmp  #"/"
+		beq  cn_next
+		cmp  #58				; ":"
+		beq  cn_next
+		cmp  #"."
+		bne  cn_comp
+		lda  (syszp),y
+		jsr  cn_is_sep
+		beq  cn_next			; "."
+		cmp  #"."
+		bne  cn_comp
+		iny
+		lda  (syszp),y
+		jsr  cn_is_sep
+		beq  cn_up				; ".."
+		dey
+cn_comp:
+		dey						; (first character)
+		cpx  name_base
+		beq  +
+		lda  #"/"
+		sta  filename,x
+		inx
+	+	lda  #0
+		sta  name_cnt
+	-	lda  (syszp),y
+		jsr  cn_is_sep
+		beq  cn_next
+		cmp  #"*"
+		beq  cn_bad
+		cmp  #"?"
+		beq  cn_bad
+		sta  filename,x
+		inx
+		iny
+		inc  name_cnt
+		lda  name_cnt			; (longer names are cut off in directories)
+		cmp  #MAX_FILENAME
+		bcs  cn_bad
+		txa
+		sec
+		sbc  name_base
+		cmp  #FILENAME_MAX
+		bcc  -
+cn_bad:	sec
+		rts
+
+cn_up:	cpx  name_base
+		beq  cn_next
+		dex
+		lda  filename,x
+		cmp  #"/"
+		bne  cn_up
+		jmp  cn_next
+
+cn_end:	lda  #0
+		sta  filename,x
+		clc
+		rts
+
+cn_is_sep:
+		cmp  #0
+		beq  +
+		cmp  name_sep
+		beq  +
+		cmp  #"/"
+		beq  +
+		cmp  #58
+	+	rts
 
 		;; iec_opendir
 		;;  open directory on iec-device
@@ -716,39 +916,71 @@ _jtocatcherr:
 		;; X=minor (device number)
 fs_iec_fopendir:
 		cpx  #8
-		bcc  --
+		bcc  cmd_illdev
 		cpx  #16
-		bcs  --
+		bcs  cmd_illdev
 
-		;; only the current directory can be opened (empty name). The name
-		;; "=L" is for the long format of the DOS, this takes longer, but has
-		;; got the exact length and the date
-		ldy  #0
-		lda  (syszp),y
-		beq  +
-		cmp  #"="
-		bne  -
-	+
+		;; If the last component of the path is "=L", then the long format of
+		;; the DOS is used. This takes longer, but has got the exact length
+		;; and the date
 		stx  syszp+3
-		jsr  enter_atomic
+		jsr  dos_begin
+		ldx  #3
+		jsr  copy_name
+		bcs  dir_notfound
 
+		lda  #1
+		sta  dir_len
+		cpx  #5
+		bcc  dir_short
+		lda  filename-1,x
+		cmp  #"L"
+		bne  dir_short
+		lda  filename-2,x
+		cmp  #"="
+		bne  dir_short
+		cpx  #5
+		beq  +
+		lda  filename-3,x
+		cmp  #"/"
+		bne  dir_short
+		dex
+	+	dex
+		dex
+		lda  #0
+		sta  filename,x
+		lda  #3
+		sta  dir_len
+
+dir_short:
+		ldx  #$ff
+	-	inx
+		lda  filename+3,x
+		sta  dir_path,x
+		bne  -
+		txa
+		beq  +					; (root directory)
+		jsr  dos_enter
+		bcs  dir_notfound
+	+
 		lda  #$80
 		sta  fopen_flags
 		lda  #fmode_ro
 		sta  syszp+2
-
 		lda  #"$"
 		sta  filename
-		ldy  #0
-	-	lda  (syszp),y
-		beq  +
-		iny
-		sta  filename,y
-		cpy  #3
-		bne  -
-	+	iny
-		tya
+		lda  #"="
+		sta  filename+1
+		lda  #"L"
+		sta  filename+2
+		lda  dir_len
 		jmp  _raw_fopen
+
+dir_notfound:
+		jsr  dos_root
+		jsr  leave_atomic
+		lda  #lerr_nosuchdir
+		jmp  catcherr
 
 		;; dir-structure for LNG (= lib6502 standard):
 		;;   .buf 1    - valid bits (0:perm, 1:len, 2:date)
@@ -771,20 +1003,161 @@ fs_iec_fopendir:
 		;;   .buf 2    - number of used blocks (each up to 254 bytes)
 		;;   (.buf 2   - unused, not always present)
 
-	-	jmp  readdir_eof
-to_dir_error:	
-		jmp  dir_error
+		;; get next entry from memory (see dir_load)
+		;; < (syszp)=SMB, (syszp+5)=dir-structure
 
 fs_iec_freaddir:
 		ldy  #iecsmb_dirstate
 		lda  (syszp),y
-		bpl  -					; (can not readdir from normal file)
-		ldx  syszp+5
-		ldy  syszp+6
-		stx  syszp+2
-		sty  syszp+3			; pointer to dir-structure
+		bpl  _readdir_eof		; (can not readdir from normal file)
+		ldy  #iecsmb_dirpos
+		lda  (syszp),y
+		sta  syszp+2
+		iny
+		lda  (syszp),y			; (iecsmb_dircur)
+		beq  _readdir_end
+		sta  syszp+3
+
+		ldy  #0
+		lda  (syszp+2),y
+		bne  +
+		ldx  syszp+3			; end of this page
+		sty  syszp+2
+		lda  lk_memnxt,x
+		sta  syszp+3
+		ldy  #iecsmb_dircur
+		sta  (syszp),y
+		tax
+		beq  _readdir_end
+		ldy  #0
+
+	+ -	lda  (syszp+2),y		; copy entry
+		sta  (syszp+5),y
+		iny
+		cpy  #12
+		bcc  -
+		cmp  #0
+		bne  -
+		cpy  #13				; (byte 11 isn't the end)
+		bcc  -
+		tya
+		clc
+		adc  syszp+2
+		ldy  #iecsmb_dirpos
+		sta  (syszp),y
+		ldx  syszp+3
+		lda  #0
+		beq  _readdir_done
+
+_readdir_end:
+		ldy  #iecsmb_status
+		lda  (syszp),y
+		SKIP_WORD
+_readdir_eof:
+		lda  #lerr_eof
+_readdir_done:
+		pha
+#ifndef ALWAYS_SZU
+		sei
+		ldx  lk_ipid
+		lda  #$ff-tstatus_szu
+		and  lk_tstatus,x
+		sta  lk_tstatus,x
+		cli
+#endif
+		pla
+		beq  +
+		jmp  catcherr
+	+	clc
+		rts
+
+		;; Read the whole directory into memory. The DOS of the ROM can't
+		;; continue after any other file operation, and HostFS only reads the
+		;; current directory. So do it at once.
+		;; < (syszp)=SMB, channel is open
+		;; changes: syszp(2,3,5,6,7)
+
+dir_load:
+		lda  syszp+4			; (fd)
+		pha
+		ldy  #iecsmb_dirpage
+		lda  #0
+		sta  (syszp),y			; no page yet
+		ldy  #iecsmb_dircur
+		sta  (syszp),y
+		sta  syszp+3
+		ldy  #iecsmb_dirpos
+		sta  (syszp),y
+		sta  syszp+2			; (syszp+2)=next free byte
+		ldy  #iecsmb_dirstate
+		lda  #$80
+		sta  (syszp),y
+
 		jsr  prep_inchannel
-		bcs  _jtocatcherr
+		bcs  _load_end
+		jsr  dir_header
+_load_loop:
+		jsr  next_entry
+		bcs  _load_end
+
+		ldx  #11				; length of entry
+	-	inx
+		lda  dir_entry,x
+		bne  -
+		inx
+		stx  syszp+4
+		lda  syszp+3			; enough space left in this page ?
+		beq  +
+		txa
+		clc
+		adc  syszp+2
+		bcc  +++
+	+	ldx  lk_ipid
+		ldy  #$80
+		jsr  spalloc
+		lda  #lerr_outofmem
+		bcs  _load_end
+		ldy  syszp+3
+		stx  syszp+3
+		lda  #0
+		sta  syszp+2
+		tya
+		beq  +
+		txa
+		sta  lk_memnxt,y		; append page to the previous one
+		bne  ++
+	+	txa
+		ldy  #iecsmb_dirpage	; first page
+		sta  (syszp),y
+		ldy  #iecsmb_dircur
+		sta  (syszp),y
+	+	ldy  #0
+	-	lda  dir_entry,y
+		sta  (syszp+2),y
+		iny
+		cpy  syszp+4
+		bne  -
+		tya
+		clc
+		adc  syszp+2
+		sta  syszp+2
+		ldy  #0
+		tya
+		sta  (syszp+2),y		; (end of page)
+		beq  _load_loop
+
+_load_end:						; A=error code for the last freaddir
+		ldy  #iecsmb_status
+		sta  (syszp),y
+		jsr  close_channel
+		lda  dir_device
+		sta  ch_device
+		lda  #$60
+		sta  ch_secadr
+		jsr  close_iec_file
+		pla
+		sta  syszp+4
+		rts
 
 		;; formatted directory (as displayed by BASIC), every line is
 		;;   .buf 2    - link (0 after the last line)
@@ -794,46 +1167,45 @@ fs_iec_freaddir:
 		;; the first line is the name of the disc, the last one (without
 		;; quotes) tells the free space
 
-		ldy  #iecsmb_dirstate
-		lda  (syszp),y
-		and  #$40
-		bne  next_entry
-
-		lda  #$c0				; header is skipped only once
-		sta  (syszp),y
+dir_header:
 		jsr  get_byte			; skip load address
 		jsr  get_byte
-		ldx  status
-		bne  to_dir_error
-		jsr  dir_skip_bytes		; skip link and number
-		jsr  dir_skip_line
+		jsr  get_byte			; skip link and number
+		jsr  get_byte
+		jsr  get_byte
+		jsr  get_byte
+	-	jsr  dir_get_char
+		bne  -
+		rts
 
+		;; > c=1: no more entries, A=error code
+		;; > c=0: dir_entry
 next_entry:
 		ldx  status
-		bne  to_dir_error
+		bne  dir_error
 		jsr  get_byte
 		sta  byte_count
 		jsr  get_byte
 		ora  byte_count
-		beq  to_readdir_eof		; no more lines
+		beq  dir_eof			; no more lines
 		ldx  status
-		bne  to_dir_error
+		bne  dir_error
 
 		ldy  #2
 		lda  #0
-	-	sta  (syszp+2),y		; clear length and date
+	-	sta  dir_entry,y		; clear length and date
 		iny
 		cpy  #12
 		bne  -
 		jsr  get_byte
 		ldy  #3
-		sta  (syszp+2),y
+		sta  dir_entry,y
 		jsr  get_byte
 		ldy  #4
-		sta  (syszp+2),y
+		sta  dir_entry,y
 
 	-	jsr  dir_get_char		; search for beginning of name
-		beq  to_readdir_eof		; no name, it's the last line
+		beq  dir_eof			; no name, it's the last line
 		cmp  #$22
 		bne  -
 
@@ -846,12 +1218,12 @@ next_entry:
 		ldy  byte_count
 		cpy  #12+MAX_FILENAME
 		beq  -					; (too long, truncate)
-		sta  (syszp+2),y
+		sta  dir_entry,y
 		inc  byte_count
 		bne  -
 	+	ldy  byte_count
 		lda  #0
-		sta  (syszp+2),y		; terminate with $00
+		sta  dir_entry,y		; terminate with $00
 
 	-	jsr  dir_get_char		; file type
 		beq  +
@@ -863,10 +1235,10 @@ next_entry:
 		ldx  #%10000111			; drwx
 	+	txa
 		ldy  #1
-		sta  (syszp+2),y
+		sta  dir_entry,y
 		dey
 		lda  #%00000011			; length and permissions are valid
-		sta  (syszp+2),y
+		sta  dir_entry,y
 		lda  byte
 		beq  dir_line_end
 
@@ -898,7 +1270,7 @@ next_entry:
 		clc
 		adc  byte_count			; years since 1990
 		ldy  #6
-	-	sta  (syszp+2),y
+	-	sta  dir_entry,y
 		iny
 		sty  dir_index
 		cpy  #12
@@ -909,7 +1281,7 @@ next_entry:
 		bne  -
 	+	ldy  #0
 		lda  #%00000111			; date is valid, too
-		sta  (syszp+2),y
+		sta  dir_entry,y
 		jsr  dir_get_char
 		jsr  dir_get_char
 dir_attr:
@@ -922,26 +1294,32 @@ dir_attr:
 	-	sty  dir_index
 		jsr  dir_get_hex
 		ldy  dir_index
-		sta  (syszp+2),y
+		sta  dir_entry,y
 		dey
 		cpy  #1
 		bne  -
 	-	jsr  dir_get_char		; skip rest of line
 		bne  -
 dir_line_end:
-	+	jmp  leave_all
+	+	clc
+		rts
 
-to_readdir_eof:
-		ldy  #iecsmb_status
-		lda  #iecstatus_eof
-		sta  (syszp),y
-		jmp  readdir_eof
+dir_error:
+		txa
+		and  #iecstatus_eof
+		bne  dir_eof
+		lda  #lerr_ioerror
+		SKIP_WORD
+dir_eof:
+		lda  #lerr_eof
+		sec
+		rts
 
 dir_protected:
 		ldy  #1
-		lda  (syszp+2),y
+		lda  dir_entry,y
 		and  #%11111101
-		sta  (syszp+2),y
+		sta  dir_entry,y
 		rts
 
 		;; get a number, two digits
@@ -981,16 +1359,6 @@ dir_hex:						; (A=first digit)
 	+	and  #$0f
 		rts
 
-dir_skip_bytes:					; skip 4 bytes
-		jsr  +
-	+	jsr  +
-	+	jmp  get_byte
-
-dir_skip_line:
-		jsr  dir_get_char
-		bne  dir_skip_line
-		rts
-
 		;; get character of a line, zero at the end (or on error)
 dir_get_char:
 		lda  status
@@ -1002,20 +1370,6 @@ dir_get_char:
 		sta  byte
 		rts
 
-
-dir_error:
-		txa
-		and  #iecstatus_eof
-		bne  readdir_eof		
-readdir_ioerr:
-		lda  #lerr_ioerror
-		SKIP_WORD
-readdir_eof:
-		lda  #lerr_eof
-		pha
-		jsr  leave_all
-		pla
-		jmp  catcherr
 
 
 		;; character conversions
@@ -1041,8 +1395,17 @@ cbm2unix:
 ;;; ZEROpage: filename_length 1
 ;;; ZEROpage: fopen_flags 1
 ;ch_state:	.byte 0	; state of channel (idle/listen/talk)
-dir_open:	.byte 0			; channel 0 is in use
 dir_index:	.byte 0
+dir_entry:	.buf DIRSTRUCT_LEN
+dir_len:	.byte 0			; length of "$" or "$=L"
+dir_device:	.byte 8
+dir_path:	.buf FILENAME_MAX+1	; directory, that is being read
+dos_cwd:	.byte 1			; 0: DOS is in the root directory
+name_sep:	.byte 0
+name_base:	.byte 0
+name_cnt:	.byte 0
+cbm_error:	.byte 0
+cbm_tail:	.buf 7			; end of the last message
 adrmap:		.byte 0,0,0,0, 0,0,0,0	; 8 possible sec-adrs per device (8..15)
 
 ;ch_secadr:	.buf 1	; secondary address
@@ -1052,7 +1415,7 @@ adrmap:		.byte 0,0,0,0, 0,0,0,0	; 8 possible sec-adrs per device (8..15)
 ;buffer:					.buf 1	; last byte sent
 ;buffer_status:			.buf 1	; bne: buffer valid
 
-filename:		        .buf FILENAME_MAX+4 ; buffer for name of file (+",p,w")
+filename:		        .buf FILENAME_MAX+FILENAME_MAX+8 ; buffer for name of file (+",p,w")
 ;filename_length:		.but 1	; length of filename
 
 ;fopen_flags:	.buf 1			; mostly used by opendir/readdir

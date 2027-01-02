@@ -6,12 +6,16 @@
 <title>cp</title>
 </head>
 <body>
-usage: cp srcfile destfile
+usage: cp [-f] srcfile destfile<br>
+cp [-f] srcfile ... directory
 
-<p>cp copies all data from file srcfile to a new file with the name
-destfile. cp works byte-wise without buffering and is therefore
-quite slow on larger files. You may try "cat srcfile!buf!tee
-destfile" instead for larger files.</p>
-</body>
-</html>
+<p>Copies a file to a new name, or one or more files into a directory. The
+name "." stands for the current directory.</p>
 
+<pre>
+-f  overwrite files that exist already
+</pre>
+
+<p>Directories can't be copied. If something goes wrong (disc full), then the
+incomplete copy is removed.</p>
+</body></html>

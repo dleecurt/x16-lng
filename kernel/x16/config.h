@@ -41,7 +41,7 @@
 ;// (a single directory, not a list). This is the default, the root directory
 ;// of the disc in the syntax of CMDR-DOS.
 
-#define HAVE_PATH "/disk8///:"
+#define HAVE_PATH "/disk8/"
 
 
 ;// Misc stuff

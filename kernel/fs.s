@@ -32,6 +32,8 @@
 
 		.global pprefix
 
+#define TEMP_SIZE 140
+
 		;; function: resolve_dev
 		;; resolve device from path prefix
 		;; changes: syszp(0,1,2)
@@ -90,10 +92,13 @@ resolve_path:	ldy  #0
 		sta  temp_name,y
 		iny
 		bne  -
-	+	lda  #"/"		; append '/' between path and filename
+	+	lda  temp_name-1,y
+		cmp  #"/"		; append '/' between path and filename
+		beq  +
+		lda  #"/"
 		sta  temp_name,y
 		iny
-		pla			; restore filename
+	+	pla			; restore filename
 		sta  syszp+1
 		pla
 		sta  syszp
@@ -105,7 +110,7 @@ resolve_path:	ldy  #0
 		beq  +
 		iny
 		inx
-		cpx  #32
+		cpx  #TEMP_SIZE
 		bne  -
 		ldx  #lsem_path		; name is too long
 		jsr  unlock
@@ -142,7 +147,7 @@ alter_dev:
 		lda  (syszp),y			; single '/' in path?
 		bne  +				; yes - it's MAJOR_SYS
 		inx
-		bne  found
+		bne  found+1			; (don't skip the end of the name)
 
 	+
 	-	lda  pprefix,x
@@ -181,8 +186,11 @@ alter_dev:
 found:		iny
 		tya
 		clc
-		adc  syszp    
+		adc  syszp
 		sta  syszp			; skip path prefix
+		bcc  +
+		inc  syszp+1
+	+
 		lda  pprefix+1,x		; get major
 		tay  
 		lda  pprefix+2,x
@@ -509,14 +517,31 @@ fclose:
 
 		lda  syszp+2
 		pha				; remember SMB-ID (if it must be freed)
+		ldy  #fsmb_major
+		lda  (syszp),y
+		pha
 
 _cljmp:		jsr  $0000
 
+		;; files: A=error code, if the last bytes couldn't be written
+		tax
 		pla
-		beq  _clend
+		cmp  #MAJOR_IEC
+		beq  +
+		ldx  #0
+	+	pla				; SMB-ID
+		tay
+		txa
+		pha
+		tya
+		beq  +
 		tax
 		jsr  smb_free
-		jmp  _clend
+	+	jsr  _clend
+		pla
+		bne  +
+		rts				; (c=0)
+	+	jmp  catcherr
 
 		;; function: fputc
 		;; put single byte to stream
@@ -694,5 +719,5 @@ fgetdevice:
 ;;;******************************************************
 
 pwd_name:	.text "PWD",0
-temp_name:	.buf 32		;; temporary buffer for name resolving
+temp_name:	.buf TEMP_SIZE		;; temporary buffer for name resolving
 				;; protected by lsem_path

@@ -31,30 +31,34 @@ there.
 Disc access
 -----------
 
-/disk8 is the SD card or the HostFS of the emulator. Files and directories
-with names of 24 characters or less can be used.
+/disk8 is the SD card or the HostFS of the emulator, "/disk8/games/x.txt" is
+the file x.txt in the directory "games". Names that don't start with "/" belong
+to the current directory ("cd", "pwd"). Every process, and so every console, has
+got its own one. "." and ".." can be used everywhere.
 
-  - names with a path use the syntax of CMDR-DOS after "/disk8/":
-      /disk8///:name        root directory
-      /disk8///bin/:name    directory "bin" in the root directory
-    such a name must not be longer than 24 characters (without "/disk8/")
-  - existing files are not overwritten (as on the C64), rm them first
-  - only one directory can be read at the same time
+  - a name can have up to 39 characters, a path up to 64 (without "/disk8/")
+  - existing files are not overwritten, except with "cp -f", "mv -f" and by
+    "command > file"
+  - "*" and "?" are replaced by the shell, the file system refuses them
+  - the DOS of the SD card can handle 4 open files at once, for all processes
+    together. If there are more, LNG waits up to 5 seconds and then reports
+    "too many files". Directories are read into memory and scripts of up to 4k
+    as well, so they only count for a short time.
   - written data is collected in blocks of 22 bytes, so the error message
     for a full disc might come a bit late
+
+The DOS always stays in the root directory, see dos_root in fs_iec.s.
+AUTOBOOT.X16, .lunixrc and the applications belong there.
 
 Search path
 -----------
 
-Programs that are not in the current directory are searched in the directory
-given by the environment variable PATH (just one, not a list). Its value is
-put in front of the name, so it must end with ":". The default is the root
-directory, PATH=/disk8///: (HAVE_PATH in config.h). To change it:
+Programs and scripts that are not in the current directory are searched in the
+directory given by the environment variable PATH (just one, not a list). Its
+value is put in front of the name, so it must end with "/". The default is the
+root directory, PATH=/disk8/ (HAVE_PATH in config.h). To change it:
 
-  env PATH=/disk8///bin/:
-
-This is only done for programs and the interpreter of a script, a script
-itself must be in the current directory.
+  env PATH=/disk8/bin/
 
 Clock
 -----
@@ -89,7 +93,8 @@ Shell
 
 The commandline can be edited (cursor keys, Home, End, Del), cursor up/down gets
 older commands and TAB completes the names of files. Wildcards work with all
-commands, eg. "cat *.txt". See help/sh.html for details.
+commands, eg. "cat *.txt". Input and output can be redirected, eg.
+"ls -l > list". See help/sh.html for details.
 
 The emulator uses some CTRL keys itself: CTRL+d removes the SD card (!), CTRL+a
 attaches it again, CTRL+f is full screen, CTRL+r is reset, CTRL+v inserts the
@@ -102,7 +107,7 @@ Editor
 
 This is a small vi, see help/vi.html for the list of commands. In short: "i"
 to start typing, ESC to stop, ":wq" and return to save and quit, ":q!" to quit
-without saving. Files of up to 11k can be edited.
+without saving. Files of up to about 10k can be edited.
 
 For programs PgUp and PgDn are the same as CTRL+b and CTRL+f, Home is $13, End is
 CTRL+e and Del is $7f. Scrolling down by one line is <ESC>M, scrolling up is

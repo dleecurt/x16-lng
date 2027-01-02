@@ -11,7 +11,7 @@ Usage: help [command]
 <p>Help prints online documentation on a given command or topic.
 This is done by opening a file with the commands name plus the
 extension ".html". Help returns with an error, if this file can not
-be found in the current directory. This version of help only
+be found in the current directory or in /disk8. This version of help only
 support a very small subset of XHTML tags, it even lacks support of
 hyperlinks.</p>
 

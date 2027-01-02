@@ -8,8 +8,9 @@
 <body>
 usage: ls [-alh] [file|dir ...]
 
-<p>Lists the current directory, or just the given files. Names may contain
-"*" (any characters) and "?" (one character).</p>
+<p>Lists the current directory, the given directories or just the given files.
+The last part of a name may contain "*" (any characters) and "?" (one
+character).</p>
 
 <pre>
 -l  long format: permissions, size in bytes, date, name
@@ -17,8 +18,7 @@ usage: ls [-alh] [file|dir ...]
 -a  all files, don't hide names beginning with "."
 </pre>
 
-<p>Only the current directory can be listed, use cd to go to another one.
-Names with more than 24 characters are cut, such files can't be opened with
+<p>Names with more than 39 characters are cut, such files can't be opened with
 LNG.</p>
 
 <p>If there are too many files for the shell, then let ls do the search:<br>

@@ -6,7 +6,7 @@ VPATH=../include
 APPS=testapp ps lsmod sh wc sleep cat tee uuencode uudecode telnet kill rm \
      ls connd ftp buf cp tcpipstat meminfo strminfo uptime time uname more \
      loop tcpip help b-cs b-co env beep httpd clear popclient true false \
-     echo touch cd expand pwd color vi
+     echo touch expand pwd color vi mv mkdir rmdir
 
 # list of applications that must be linked against libstd
 LAPPS=amalloc date hextype x16rtc

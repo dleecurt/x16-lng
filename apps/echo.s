@@ -10,6 +10,7 @@
 #include <system.h>
 #include <kerrors.h>
 #include <stdio.h>
+#include <fs.h>
 
 		start_of_code equ $1000
 
@@ -34,14 +35,23 @@ SCRNLEN equ 24
 		lda #6
 		jsr lkf_set_zpsize
 
-; Get terminal width
+; Get terminal width (only for consoles, files and pipes get the text
+; unchanged)
 
+		ldx  #stdout
+		jsr  lkf_fgetdevice
+		cpy  #MAJOR_CONSOLE
+		beq  is_term
+		cpy  #MAJOR_USER
+		bne  no_term
+is_term:
 		ldy  #tsp_termwx
 		lda  (lk_tsp),y		; get terminal width
 		cmp  #SCRNWID+1
 		bcc  +
 		lda  #SCRNWID		; (upper limit)
 	+	sta  scrnwid+1
+no_term:
 
 ; Get terminal height
 
@@ -207,6 +217,9 @@ disp_char:
 	+	sec				; Output char
 		ldx #stdout
 		jsr fputc
+		nop				; exit on error
+		lda scrnwid+1
+		beq +			; (not a console)
 		inc column+1	; Next char on last column?
 column:
 		lda #00			; Self modified

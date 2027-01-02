@@ -114,13 +114,20 @@ rm_file2:
 		iny
 		bne -
 
-	+	lda ARGS
+	+	lda ARGS		; does it exist ? (not all devices tell this)
+		ldy ARGS+1
+		ldx #fmode_ro
+		jsr fopen
+		bcs cant_rm
+		jsr fclose
+		lda ARGS
 		ldy ARGS+1
 		ldx #fcmd_del
 		jsr fcmd
 		bcc +
 
 		;; can't remove it, but try the other ones
+cant_rm:
 		jsr print_name
 		ldx #stderr
 		bit cant_txt

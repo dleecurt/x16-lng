@@ -83,7 +83,13 @@ suicide:
 		
 	-	stx  userzp+1
 		jsr  fclose
-		ldx  userzp+1
+		bcc  +
+		cmp  #lerr_illfileno	; (not open)
+		beq  +
+		ldx  userzp
+		bne  +
+		sta  userzp				; disc full or similar, file is not complete
+	+	ldx  userzp+1
 		inx
 		cpx  #MAX_FILES
 		bne  -

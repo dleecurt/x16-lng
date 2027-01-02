@@ -20,8 +20,11 @@ ARGS	 equ userzp
 ARGC	 equ userzp+2
 fd_stdin equ userzp+3
 pat      equ userzp+4	; pattern (see expand)
+pth      equ userzp+4	; (see path.inc)
 
 MAXCMD   equ 240		; max length of a commandline
+PATHLEN  equ 80
+SCRPAGES equ 16			; this much of a script is read into memory
 
 
 		start_of_code equ $1000
@@ -81,9 +84,12 @@ loop:
 		sec
 		ldx #fmode_ro
 		jsr fopen		; open file
-		;;nop			; exit on error
+		bcc from_file
+		jsr open_path	; (not in current directory)
 		bcs nofile
+from_file:
 		stx fd_stdin
+		jsr load_script
 
 		ldy #0
 	-	inc ARGS		; Skip filename
@@ -184,10 +190,7 @@ start:	lda  #0					; reset status
 
 in_loop:
 								; forced (blocking) getc
-		;;ldx  #stdin
-		ldx  fd_stdin
-		sec
-		jsr  fgetc
+		jsr  get_char
 		bcc  proc_inp
 
 		cmp  #lerr_eof
@@ -199,6 +202,9 @@ in_loop:
 		jmp  lkf_suicerrout
 
 nofile:
+		ldx  #stderr
+		bit  txt_noopen
+		jsr  lkf_strout
 
 file_end:
 
@@ -230,11 +236,97 @@ close_file:
 		ldx fd_stdin
 		cpx #stdin
 		beq _close_file
+		cpx #$ff
+
+		bcs _close_file		; ($ff: closed already)
 
 		jsr fclose
 		nop
 
 _close_file:
+		rts
+
+		;; Read the script into memory and close the file. The DOS of the
+		;; SD card can only handle 4 open files at once. The rest of a very
+		;; long script is read from the file later.
+load_script:
+		lda  #0
+		sta  scr_pages
+		sta  scr_pos
+		sta  scr_pos+1
+ls_page:
+		lda  #0
+		sta  pat
+		sta  scr_end
+		lda  scr_pages
+		sta  scr_end+1
+		cmp  #SCRPAGES
+		beq  ls_done
+		lda  #1
+		jsr  lkf_palloc
+		bcs  ls_done			; (no memory)
+		stx  pat+1
+		ldy  scr_pages
+		txa
+		sta  scr_tab,y
+		inc  scr_pages
+ls_byte:
+		ldx  fd_stdin
+		sec
+		jsr  fgetc
+		bcs  ls_eof
+		ldy  #0
+		sta  (pat),y
+		inc  pat
+		bne  ls_byte
+		beq  ls_page
+ls_eof:
+		cmp  #lerr_eof
+		bne  ls_error
+		lda  pat
+		sta  scr_end
+		jsr  close_file
+		lda  #$ff
+		sta  fd_stdin
+ls_done:
+		rts
+ls_error:
+		jmp  lkf_suicerrout
+
+		;; get next character of the input
+get_char:
+		ldy  scr_pos+1
+		ldx  scr_pos
+		cpx  scr_end
+		bne  gc_mem
+		cpy  scr_end+1
+		bne  gc_mem
+		ldx  fd_stdin
+		cpx  #$ff
+		beq  gc_eof
+		sec
+		jmp  fgetc
+gc_mem:
+		lda  scr_tab,y
+		sta  pat+1
+		lda  #0
+		sta  pat
+		ldy  scr_pos
+		lda  (pat),y
+		inc  scr_pos
+		bne  gc_ok
+		inc  scr_pos+1
+gc_ok:	clc
+		rts
+gc_eof:
+		lda  cmdlen				; last line without newline
+		beq  gc_eof2
+		lda  #$0a
+		clc
+		rts
+gc_eof2:
+		lda  #lerr_eof
+		sec
 		rts
 
 show_usage:
@@ -488,6 +580,10 @@ getakt:							; get current character from buffer
 		beq  got_special
 		cmp  #"&"
 		beq  got_special
+		cmp  #"<"
+		beq  got_special
+		cmp  #">"
+		beq  got_special
 
 	+	clc
 		txa
@@ -495,8 +591,8 @@ getakt:							; get current character from buffer
 
 get_eob:
 		lda  #0
-		.byte $2c
-got_whitespc:
+		beq  got_special		; (not ".byte $2c", it would be an address
+got_whitespc:					;  within the program for the relocator)
 		lda  #32
 got_special:
 		cmp  #0
@@ -531,6 +627,9 @@ cmd_done:
 	+	sta  tmpinfd			; remember channel
 
 next_com:
+		lda  #$ff
+		sta  redir_in
+		sta  redir_out
 		ldy  #0					; reset command length
 		sty  len
 		sty  userzp
@@ -551,24 +650,70 @@ next_com:
 oeb:	lda  #0					; add $00 to filename
 		sta  (userzp),y
 		iny
+args_loop:
 		jsr  makparampage		; create parameter page
 		bcs  param_failed
-		tax						; (remember last char)
+		cmp  #"<"
+		beq  +
+		cmp  #">"
+		bne  ++
+	+	sty  argpos
+		jsr  redirect
+		bcs  param_failed
+		ldy  argpos
+		jmp  args_loop
+	+	sta  lastchar
 		lda  #0
 		iny
 		sta  (userzp),y			; end-marker
-		ldy  #0
+
+		ldy  #3
+		lda  (userzp),y
+		beq  no_fork			; (just "> file")
+		cmp  #"c"				; "cd" ?
+		bne  +
+		iny
+		lda  (userzp),y
+		cmp  #"d"
+		bne  +
+		iny
+		lda  (userzp),y
+		bne  +
+		jsr  change_dir
+		bcs  param_failed
+no_fork:
+		jsr  close_all
+		ldx  userzp+1
+		jsr  lkf_pfree
+		jmp  start
+	+
+		;; stdin
 		lda  tmpinfd
+		ldx  redir_in
+		bmi  +
+		jsr  close_tmpin
+		lda  redir_in
+	+	ldy  #0
 		sta  (userzp),y         ; child stdin
-		cpx  #"!"
+
+		ldy  #stdout
+		lda  lastchar
+		cmp  #"!"
 		bne  +
 		;; need more pipes
 		jsr  lkf_popen
 		nop
 		stx  tmpinfd
-		tya
-		jmp  ++
-	+	lda  #stdout
+	+	tya
+		ldx  redir_out
+		bmi  +
+		tax						; don't need the pipe
+		cpx  #3
+		bcc  ++
+		jsr  fclose
+	+ +	ldx  redir_out
+		bmi  +
+		txa
 	+	ldy  #1
 		sta  (userzp),y         ; child stdout
 		lda  #stderr			; changed! always use stderr
@@ -598,6 +743,8 @@ oeb:	lda  #0					; add $00 to filename
 		bcc  +
 		tax
 		jsr  fclose
+		bcc  +
+		jsr  lkf_print_error	; (command has finished already)
 
 	+	ldx  userzp+1			; release memory needed for app-struct
 		jsr  lkf_pfree
@@ -820,24 +967,217 @@ param_error:
 param_failed:
 		ldx  #stderr
 		cmp  #1
-		bcc  +
-		beq  ++
+		bcc  pf_nomatch
+		beq  pf_toomany
+		cmp  #4
+		bcc  pf_nodir
+		beq  pf_noname
+		cmp  #5
+		beq  pf_noopen
+		bit  txt_nocd
+		jsr  lkf_strout
+		jmp  +
+pf_nomatch:
+		bit  txt_nomatch
+		jsr  lkf_strout
+		jmp  +
+pf_toomany:
+		bit  txt_toomany
+		jsr  lkf_strout
+		jmp  +
+pf_nodir:
 		bit  txt_nodir
 		jsr  lkf_strout
-		jmp  +++
-	+	bit  txt_nomatch
+		jmp  +
+pf_noname:
+		bit  txt_noname
 		jsr  lkf_strout
-		jmp  ++
-	+	bit  txt_toomany
+		jmp  +
+pf_noopen:
+		bit  txt_noopen
 		jsr  lkf_strout
 	+	ldx  userzp+1
 		jsr  lkf_pfree
-		ldx  tmpinfd			; close pipe
+		jsr  close_all
+		jmp  start
+
+		;; close pipe and redirected files
+close_all:
+		ldx  redir_in
+		jsr  close_it
+		ldx  redir_out
+		jsr  close_it
+close_tmpin:
+		ldx  tmpinfd
+close_it:
 		bmi  +
 		cpx  #3
 		bcc  +
 		jsr  fclose
-	+	jmp  start
+	+	rts
+
+		;; redirect stdin or stdout of the next command
+		;; < A="<" or ">", commandline at the same position
+		;; > c=1: A=number of error message
+redirect:
+		sta  redir_op
+		inc  userzp+2
+		cmp  #">"
+		bne  +
+		ldx  userzp+2
+		cpx  cmdlen
+		beq  +
+		cmp  cmdbuf,x
+		bne  +
+		inc  userzp+2			; ">>"
+		lda  #"a"
+		sta  redir_op
+	+	jsr  nexnex				; get name
+		bcs  redir_noname
+		ldy  #0
+	-	sta  pattern,y
+		iny
+		cpy  #PATHLEN-1
+		bcs  redir_err
+		jsr  getnex
+		bcc  -
+		lda  #0
+		sta  pattern,y
+
+		lda  redir_op
+		cmp  #"<"
+		bne  +
+		ldx  #fmode_ro
+		jsr  redir_open
+		bcs  redir_err
+		txa
+		pha
+		ldx  redir_in
+		jsr  close_it
+		pla
+		sta  redir_in
+		clc
+		rts
+
+	+	cmp  #"a"
+		bne  +
+		ldx  #fmode_a
+		jsr  redir_open
+		bcc  +++
+		cmp  #lerr_nosuchfile
+		bne  redir_err
+		beq  ++
+	+	lda  pattern_ref		; replace file
+		ldy  pattern_ref+1
+		ldx  #fcmd_del
+		jsr  fcmd
+	+	ldx  #fmode_wo
+		jsr  redir_open
+		bcs  redir_err
+	+	txa
+		pha
+		ldx  redir_out
+		jsr  close_it
+		pla
+		sta  redir_out
+		clc
+		rts
+
+redir_noname:
+		lda  #4
+		sec
+		rts
+redir_err:
+		lda  #5
+		sec
+		rts
+redir_open:
+		lda  pattern_ref
+		ldy  pattern_ref+1
+		jmp  fopen
+
+		;; "cd [directory]", directory is at (userzp),6
+		;; > c=1: A=number of error message
+change_dir:
+		ldy  #6
+		lda  (userzp),y
+		bne  +
+		bit  txt_home
+home_ref equ *-2
+		lda  home_ref
+		ldy  home_ref+1
+		bne  ++
+	+ -	iny						; only one argument
+		lda  (userzp),y
+		bne  -
+		iny
+		lda  (userzp),y
+		bne  cd_toomany
+		lda  #6
+		ldy  userzp+1
+	+	jsr  abs_path
+		bcs  cd_err
+		bit  path
+path_ref equ *-2
+		lda  path_ref
+		ldy  path_ref+1
+		jsr  fopendir			; does it exist ?
+		bcs  cd_err
+		jsr  fclose
+		bit  var_pwd
+var_pwd_ref equ *-2
+		lda  var_pwd_ref
+		ldy  var_pwd_ref+1
+		jsr  lkf_setenv
+		bcs  cd_err
+		rts
+cd_err:	lda  #6
+		sec
+		rts
+cd_toomany:
+		lda  #1
+		sec
+		rts
+
+		;; open (ARGS) in the directory given by PATH
+open_path:
+		ldy  #0
+		lda  (ARGS),y
+		cmp  #"/"
+		beq  ++
+		bit  txt_pathvar
+pathvar_ref equ *-2
+		lda  pathvar_ref
+		ldy  pathvar_ref+1
+		jsr  lkf_getenv
+		cmp  #0
+		beq  ++
+		sta  pat
+		sty  pat+1
+		ldy  #0
+		ldx  #0
+	-	lda  (pat),y
+		beq  +
+		sta  pattern,x
+		inx
+		iny
+		cpx  #PATHLEN-1
+		bne  -
+	+	ldy  #0
+	-	lda  (ARGS),y
+		sta  pattern,x
+		beq  redir_ro
+		inx
+		iny
+		cpx  #PATHLEN
+		bne  -
+	+	sec
+		rts
+redir_ro:
+		ldx  #fmode_ro
+		jmp  redir_open
+
+#include "path.inc"
 
 decout:
           ldx  #4
@@ -1090,20 +1430,46 @@ print_part:
 
 complete:
 		ldx  curpos				; search start of word
-	-	txa
-		beq  +
+		lda  #$ff
+		sta  wstart
+compl_start:
+		txa
+		beq  compl_dir
 		lda  cmdbuf-1,x
 		cmp  #" "
-		beq  +
+		beq  compl_dir
 		cmp  #"!"
-		beq  +
+		beq  compl_dir
 		cmp  #"&"
-		beq  +
+		beq  compl_dir
+		cmp  #"<"
+		beq  compl_dir
+		cmp  #">"
+		beq  compl_dir
 		cmp  #"/"
-		beq  compl_beep			; (only the current directory can be read)
-		dex
-		jmp  -
-	+	stx  wstart
+		bne  +
+		bit  wstart
+		bpl  +					; (not the last "/")
+		stx  wstart
+	+	dex
+		jmp  compl_start
+
+compl_dir:						; directory: cmdbuf,x up to wstart
+		bit  wstart
+		bpl  +
+		stx  wstart
+	+	ldy  #0
+	-	cpx  wstart
+		beq  +
+		lda  cmdbuf,x
+		sta  dirname,y
+		inx
+		iny
+		cpy  #PATHLEN-1
+		bne  -
+		beq  compl_beep
+	+	lda  #0
+		sta  dirname,y
 
 		lda  #0
 		sta  matches
@@ -1117,6 +1483,8 @@ compl_next:
 		inc  matches
 		tya
 		bne  +
+		lda  dir_struct+1		; (bit 7: directory)
+		sta  cand_perm
 		ldy  #$ff				; first one, copy name
 	-	iny
 		lda  dir_struct+12,y
@@ -1169,7 +1537,10 @@ compl_space:					; name is complete
 		cpx  cmdlen
 		bne  compl_done
 		lda  #" "
-		jsr  insert_char
+		bit  cand_perm
+		bpl  +
+		lda  #"/"
+	+	jsr  insert_char
 compl_done:
 		jmp  redraw
 
@@ -1265,13 +1636,11 @@ next_match:
 
 		bit  dir_struct
 dir_struct_ref equ *-2
-open_dir:
-		lda  #0
-		sta  empty_name
-		bit  empty_name
-empty_name_ref equ *-2
-		lda  empty_name_ref
-		ldy  empty_name_ref+1
+open_dir:						; (name is in dirname)
+		bit  dirname
+dirname_ref equ *-2
+		lda  dirname_ref
+		ldy  dirname_ref+1
 		jsr  fopendir
 		stx  fd_dir
 		rts
@@ -1302,35 +1671,39 @@ read_dir:
 expand:
 		ldy  argstart
 		ldx  #0
+		stx  patstart
 exp_copy:
 		lda  (userzp),y
 		sta  pattern,x
 		beq  exp_start
-		cmp  #"/"
-		beq  exp_path
 		iny
 		inx
-		cpx  #32
+		cmp  #"/"
+		bne  +
+		stx  patstart
+	+	cpx  #PATHLEN-1
 		bne  exp_copy
 		beq  exp_nomatch
 
-exp_path:						; only the current directory can be read, so
-		lda  (userzp),y			; don't change it
+exp_start:						; split into directory and pattern
+		ldx  #0
+	-	cpx  patstart
 		beq  +
-		iny
-		bne  exp_path
-	+	iny
-		clc
-		rts
-
-exp_start:
-		lda  #0
+		lda  pattern,x
+		sta  dirname,x
+		inx
+		bne  -
+	+	lda  #0
+		sta  dirname,x
 		sta  matches
+		clc
 		bit  pattern
 pattern_ref equ *-2
 		lda  pattern_ref
+		adc  patstart
 		sta  pat
 		lda  pattern_ref+1
+		adc  #0
 		sta  pat+1
 		jsr  open_dir
 		bcs  exp_nodir
@@ -1341,7 +1714,8 @@ exp_next:
 		lda  dir_struct+12
 		cmp  #"."
 		bne  +
-		cmp  pattern			; hidden files only, if "." is given
+		ldy  #0
+		cmp  (pat),y			; hidden files only, if "." is given
 		bne  exp_next
 		lda  dir_struct+13		; never "." and ".."
 		beq  exp_next
@@ -1356,6 +1730,15 @@ exp_next:
 		sta  matches
 		ldy  argstart
 		ldx  #0
+	-	lda  dirname,x
+		beq  +
+		sta  (userzp),y
+		iny
+		inx
+		cpy  #253
+		bcc  -
+		bcs  exp_toomany
+	+	ldx  #0
 	-	lda  dir_struct+12,x
 		sta  (userzp),y
 		iny
@@ -1543,6 +1926,21 @@ txt_toomany:
 txt_nodir:
 		.text "can't read directory"
 		.byte $0a,$00
+txt_nocd:
+		.text "no such directory"
+		.byte $0a,$00
+txt_noname:
+		.text "name of file is missing"
+		.byte $0a,$00
+txt_noopen:
+		.text "can't open file"
+		.byte $0a,$00
+txt_home:
+		.text "/disk8",0
+txt_pathvar:
+		.text "PATH",0
+txt_pwd:
+		.text "PWD",0
 
 txt0:	.text  "you have running jobs"
 		.byte $0a,$00
@@ -1594,9 +1992,22 @@ globflag:	.buf 1	; bit 7: argument has got "*" or "?"
 star:		.buf 1
 starname:	.buf 1
 fd_dir:		.buf 1
-empty_name:	.buf 1
+patstart:	.buf 1	; start of the last component of a pattern
+cand_perm:	.buf 1
+argpos:		.buf 1
+lastchar:	.buf 1	; character behind a command
+redir_in:	.buf 1	; redirected stdin/stdout of a command or $ff
+redir_out:	.buf 1
+redir_op:	.buf 1
+scr_pos:	.buf 2	; script in memory: next character
+scr_end:	.buf 2	;                   end
+scr_pages:	.buf 1
+scr_tab:	.buf SCRPAGES
 candidate:	.buf MAX_FILENAME+1
-pattern:	.buf 33
+pattern:	.buf PATHLEN
+dirname:	.buf PATHLEN
+var_pwd:	.text "PWD="	; (path follows)
+path:		.buf PATHLEN
 dir_struct:	.buf DIRSTRUCT_LEN
 
 .newpage

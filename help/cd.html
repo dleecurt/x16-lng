@@ -6,13 +6,17 @@
 <title>cd</title>
 </head>
 <body>
-Usage: cd directory 
+usage: cd [directory]
 
-<p>Change current working directory. Note that you still need to
-provide device prefix before filename.</p>
+<p>Changes the current directory. Without an argument it changes to the root
+directory of the disc, /disk8.</p>
 
-<p>If you have [/ide64/apps/sh] and do [cd /ide64/apps] you can
-load sh by typing [/ide64/sh].</p>
+<pre>
+cd games          directory in the current one
+cd ..             directory above
+cd /disk8/games   complete path
+</pre>
 
-</body>
-</html>
+<p>cd is a part of the shell (sh). Every console has got its own current
+directory. pwd prints it.</p>
+</body></html>

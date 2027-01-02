@@ -13,8 +13,8 @@ MACHINE=x16
 
 APPS=lsmod ps sh sleep testapp wc cat tee uuencode uudecode kill rm ls buf \
      cp uptime time meminfo strminfo uname more beep help env date \
-     hextype clear true false echo touch expand b-co b-cs cd pwd \
-     x16rtc color vi
+     hextype clear true false echo touch expand b-co b-cs pwd \
+     x16rtc color vi mv mkdir rmdir
 
 # Scripts
 

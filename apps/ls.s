@@ -1,7 +1,7 @@
 		;; for emacs: -*- MODE: asm; tab-width: 4; -*-
 		;; ls - list directory
 		;;
-		;; The directory is only read once, every entry is compared with all
+		;; Every directory is only read once, the entries are compared with all
 		;; names given in the commandline. (names may contain wildcards)
 
 		;; coauthor of the first version: bburns@wso.williams.edu
@@ -23,6 +23,7 @@
 
 		ZPSIZE equ 11
 		MAXARG equ 128
+		PATHLEN equ 80
 
 		.org start_of_code
 
@@ -97,70 +98,137 @@ opt_end:
 to_error:
 		jmp  lkf_suicerrout
 
-		;; names of directories are listed at once ("/" or "/disk8")
+		;; names of directories are listed at once
 have_names:
 		lda  #0
 		sta  use_names
 		jsr  first_arg
-dir_loop:
-		ldx  argno
-		cpx  #MAXARG
+	-	jsr  step_arg			; more than one ?
+		bne  -
+		lda  argno
+		cmp  #MAXARG
 		bcs  howto
+		sta  names
+		jsr  first_arg
+dir_loop:
 		jsr  open_named
-		bcs  +
+		bcs  dir_next
 		ldx  argno
 		lda  #1
 		sta  found,x
+		lda  names
+		cmp  #2
+		bcc  dir_list
+		ldx  #stdout			; "<name>:"
+		jsr  print_arg
+		lda  #":"
+		jsr  out
+		lda  #$0a
+		jsr  out
+dir_list:
 		jsr  list
-		jmp  ++
-	+	lda  #1					; (at least one, that's not a directory)
-		sta  use_names
-	+	jsr  step_arg
+dir_next:
+		jsr  step_arg
 		bne  dir_loop
 
-		lda  use_names
-		beq  finish
+		;; Search other names. Take the first one, that hasn't been found
+		;; yet and all others, that are in the same directory
 
-		;; search other names in the current directory
-		jsr  open_default
-		bcs  +
-		jsr  list
-	+
-		;; what's left ?
+names_loop:
 		jsr  first_arg
-rest_loop:
+names_search:
 		ldx  argno
 		lda  found,x
-		bne  rest_next
-		ldy  #0					; file in another directory ?
-	-	lda  (args),y
+		beq  names_dir
+		jsr  step_arg
+		bne  names_search
+		beq  finish
+
+names_dir:						; get directory
+		jsr  dir_length
+		cmp  #PATHLEN-4
+		bcs  names_mark2
+		sta  pathlen
+		tay
+		lda  #0
+		sta  path,y
+	-	dey
+		bmi  mark_loop
+		lda  (args),y
+		sta  path,y
+		jmp  -
+
+mark_loop:						; mark all names in this directory
+		ldx  argno
+		lda  found,x
+		bne  mark_next
+		jsr  dir_length
+		cmp  pathlen
+		bne  mark_next
+		tay
+	-	dey
+		bmi  mark_it
+		lda  (args),y
+		cmp  path,y
+		beq  -
+		bne  mark_next
+mark_it:
+		ldx  argno
+		lda  #2
+		sta  found,x
+mark_next:
+		jsr  step_arg
+		bne  mark_loop
+
+		lda  #2
+		sta  use_names
+		jsr  open_path
+		bcs  names_left
+		jsr  list
+		jmp  names_left
+names_mark2:					; (path is too long)
+		ldx  argno
+		lda  #2
+		sta  found,x
+names_left:
+		lda  #0
+		sta  use_names
+		jsr  first_arg			; what's left ?
+	-	ldx  argno
+		lda  found,x
 		beq  +
-		cmp  #"*"
-		beq  rest_missing
-		cmp  #"?"
-		beq  rest_missing
-		iny
-		bne  -
-	+	lda  args
-		ldy  args+1
-		ldx  #fmode_ro
-		jsr  fopen
-		bcs  rest_missing
-		jsr  fclose
-		ldx  #stdout
-		jsr  print_arg
-		jmp  rest_next
-rest_missing:
+		tay
+		lda  #1
+		sta  found,x
+		cpy  #2
+		bne  +
+		sta  exitcode
 		ldx  #stderr
 		bit  no_such_txt
 		jsr  lkf_strout
 		ldx  #stderr
 		jsr  print_arg
-		lda  #1
-		sta  exitcode
-rest_next:
-		jsr  step_arg
-		bne  rest_loop
+		lda  #$0a
+		sec
+		jsr  fputc
+		nop
+	+	jsr  step_arg
+		bne  -
+		jmp  names_loop
+
+		;; length of the directory part of (args)
+dir_length:
+		ldy  #0
+		sty  dirlen
+	-	lda  (args),y
+		beq  +
+		iny
+		cmp  #"/"
+		bne  -
+		sty  dirlen
+		jmp  -
+	+	lda  dirlen
+		rts
 
 finish:
 		lda  exitcode
@@ -205,81 +273,62 @@ print_arg:
 		nop
 		iny
 		bne  -
-	+	lda  #10
-		sec
-		jsr  fputc
-		nop
-		rts
+	+	rts
 
-		;; open current directory, the long format is slower but has got the
-		;; date and the length in bytes
-
+		;; open current directory
 open_default:
-		bit  long_flag
-		bpl  +
-		lda  long_name_ref
-		ldy  long_name_ref+1
-		jsr  fopendir
-		bcc  ++
-	+	lda  empty_name_ref
-		ldy  empty_name_ref+1
-		jsr  fopendir
-	+	stx  fd
-		rts
-
-		bit  long_name
-long_name_ref equ *-2
-		bit  empty_name
-empty_name_ref equ *-2
-		bit  path
-path_ref equ *-2
-		bit  dir_struct
-dir_struct_ref equ *-2
+		lda  #0
+		sta  path
+		sta  pathlen
+		beq  open_path
 
 		;; try to open (args) as directory
 open_named:
 		ldy  #0
-		lda  (args),y
-		cmp  #"="				; (reserved for the DOS)
-		beq  open_fail
-		bit  long_flag
-		bpl  open_short
-		cmp  #"/"
-		bne  open_short
-
-	-	lda  (args),y			; <name>/=L
+	-	lda  (args),y
 		sta  path,y
 		beq  +
 		iny
-		cpy  #24
+		cpy  #PATHLEN-4
 		bne  -
-		beq  open_short
-	+	lda  path-1,y
-		cmp  #"/"
-		bne  +
-		dey
-	+	ldx  #0
-	-	lda  long_suffix,x
-		sta  path,y
-		beq  +
-		iny
-		inx
-		bne  -
-	+	lda  path_ref
-		ldy  path_ref+1
-		jsr  fopendir
-		bcc  open_ok
-
-open_short:
-		lda  args
-		ldy  args+1
-		jsr  fopendir
-open_ok:
-		stx  fd
-		rts
-open_fail:
 		sec
 		rts
+	+	sty  pathlen
+
+		;; open directory "path", the long format ("<path>/=L") is slower but
+		;; has got the date and the length in bytes
+open_path:
+		bit  long_flag
+		bpl  open_short
+		ldy  pathlen
+		ldx  #0
+		tya
+		bne  op_suffix
+		inx						; (without "/")
+op_suffix:
+		lda  long_suffix,x
+		sta  path,y
+		beq  op_long
+		iny
+		inx
+		bne  op_suffix
+op_long:
+		jsr  open_short
+		bcc  op_ok
+		ldy  pathlen			; (not supported by all devices)
+		lda  #0
+		sta  path,y
+open_short:
+		lda  path_ref
+		ldy  path_ref+1
+		jsr  fopendir
+		stx  fd
+op_ok:	rts
+
+		bit  path
+path_ref equ *-2
+		bit  dir_struct
+dir_struct_ref equ *-2
 
 		;; list directory fd, if use_names is set, then just the entries that
 		;; match one of the arguments
@@ -311,14 +360,23 @@ list_names:
 		lda  #0
 		sta  tmp				; (matches)
 		jsr  first_arg
-	-	jsr  match
-		bcc  +
+lname_loop:
+		ldx  argno
+		lda  found,x			; (2: name in this directory)
+		and  #$7f
+		cmp  #2
+		bne  lname_next
+		jsr  dir_length
+		jsr  match
+		bcc  lname_next
 		lda  #1
 		sta  tmp
 		ldx  argno
+		lda  #$82				; (found, see below)
 		sta  found,x
-	+	jsr  step_arg
-		bne  -
+lname_next:
+		jsr  step_arg
+		bne  lname_loop
 		lda  tmp
 		beq  list_loop
 
@@ -328,6 +386,17 @@ list_print:
 		jsr  print_perm
 		jsr  print_size
 		jsr  print_date
+	+	lda  use_names			; print directory, too
+		beq  +
+		lda  pathlen
+		beq  +
+		tax
+		lda  #0
+		sta  path,x
+		ldx  #stdout
+		bit  path
+		jsr  lkf_strout
+		nop
 	+	ldx  #stdout
 		bit  dir_struct+12		; position of filename
 		jsr  lkf_strout
@@ -352,7 +421,7 @@ list_end:
 		;; compare filename with (args), which may contain "*" and "?"
 		;; > c=1: match
 match:
-		ldy  #0
+		ldy  dirlen
 		ldx  #0
 		lda  dir_struct+12		; wildcards don't match hidden files
 		cmp  #"."
@@ -612,11 +681,7 @@ nodate_txt:  ;"2026-12-31 23:59 "
 		.text "................ ",0
 
 long_suffix:
-		.text "/"
-long_name:
-		.text "=L"
-empty_name:
-		.byte 0
+		.text "/=L",0
 
 long_flag:		.byte 0		; short is default
 list_all_flag:	.byte 0		; default is to hide files beginning with "."
@@ -628,7 +693,10 @@ fd:			.buf 1
 starname:	.buf 1
 unit:		.buf 1
 digits:		.buf 10
-path:		.buf 30
+path:		.buf PATHLEN
+pathlen:	.buf 1
+dirlen:		.buf 1
+names:		.buf 1
 found:		.buf MAXARG
 dir_struct:
 		.buf DIRSTRUCT_LEN

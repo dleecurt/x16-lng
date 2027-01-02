@@ -14,10 +14,11 @@
 #define fmode_a   3
 
 #define fcmd_del   0
-#define fcmd_chdir 1
+// #define fcmd_chdir 1          ; (not used, every process has got its own PWD)
 #define fcmd_mkdir 2
 #define fcmd_rmdir 3
 #define fcmd_fsck  4
+#define fcmd_rename 5         ; the name is "<new name>=<old name>"
 
 #define fsmb_major 0
 #define fsmb_minor 1
@@ -45,8 +46,10 @@
 #  define iecstatus_timeout       $20
 #define iecsmb_secadr 6
 #define iecsmb_dirstate 7
-//		$80 - opened stream is a directory, stream has been just opened
-//		$c0 - directory header has been skipped
+//		$80 - opened stream is a directory (the contents is in memory)
+#define iecsmb_dirpos   8	; next entry (low byte of address)
+#define iecsmb_dircur   9	; page of next entry or 0
+#define iecsmb_dirpage  10	; first page
 // read-ahead/write-behind buffer (only with HAVE_KERNAL_IEC)
 #define iecsmb_rpos 8		; index of next byte to read
 #define iecsmb_rend 9		; index of first byte after the valid ones
@@ -59,5 +62,5 @@
 #define fsuser_fclose 3
 #endif
 
-#define DIRSTRUCT_LEN 38 ; max size of dirstruct (including filename)
-#define MAX_FILENAME  25 ; max length of filename (not incl. 0 termination)
+#define DIRSTRUCT_LEN 53 ; max size of dirstruct (including filename)
+#define MAX_FILENAME  40 ; max length of filename (not incl. 0 termination)

@@ -13,19 +13,24 @@ usage: sh [-srv] [file]
 <pre>
 command [argument ...]
 command ! command      the output of the first is the input of the second
+command &lt; file         read the input from a file
+command &gt; file         write the output to a file (replaces an old one)
+command &gt;&gt; file        append the output to a file
 command &amp;              run in the background
 # text                 comment
 "text"                 argument with spaces or special characters
+cd [directory]         change the current directory (see cd)
 exit                   leave the shell
 </pre>
 
-<p>A command is searched in the current directory and in the directory given
-by PATH (see env). If there are running child processes, exit has to be entered
+<p>A command or script is searched in the current directory and in the directory
+given by PATH (see env). If there are running child processes, exit has to be entered
 twice.</p>
 
 <p>Wildcards: "*" stands for any characters and "?" for a single one. The
-argument is replaced by the names of all matching files in the current
-directory. Hidden files (".name") only match, if the "." is given. If nothing
+argument is replaced by the names of all matching files, usually in the current
+directory. They can only be used in the last part of a path, like in
+"games/*.txt". Hidden files (".name") only match, if the "." is given. If nothing
 matches or if the names need more than about 250 characters, then the command
 isn't started.</p>
 
@@ -37,7 +42,8 @@ CTRL+u  CTRL+k         delete everything before, behind the cursor
 CTRL+c                 cancel the line
 CTRL+l                 clear the screen
 cursor up/down         older and newer commands (256 bytes are stored)
-TAB                    complete the name of a file. If there are several, then
+TAB                    complete the name of a file or directory (also behind
+                       a path like "games/"). If there are several, then
                        TAB again shows a list
 </pre>
 
