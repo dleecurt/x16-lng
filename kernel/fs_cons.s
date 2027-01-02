@@ -92,6 +92,8 @@ fs_cons_fopen:
 		lda usage_map
 		ora bit_n_set,y
 		sta usage_map
+		lda #0
+		sta cons_job,y			; (no foreground job)
 
 #ifndef ALWAYS_SZU
 		ldy  lk_ipid
@@ -129,6 +131,15 @@ fs_cons_fputc:					; data byte is in syszp+5
 
 		;; console_passkey is called by the keyboard interrupt handler !
 console_passkey:
+		cmp  #3					; CTRL+c
+		bne  +
+		ldy  cons_visible
+		ldx  cons_job,y
+		beq  +					; no job in the foreground, it's a normal key
+		lda  rd_pointer
+		sta  wr_pointer			; forget all other keys
+		jmp  job_break
+	+
 		ldx  wr_pointer
 		inx
 		cpx  #BUFSIZE

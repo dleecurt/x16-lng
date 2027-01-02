@@ -132,6 +132,7 @@ dw%%pcur%%:
 
 		lda  #ZPSIZE
 		jsr  lkf_set_zpsize
+		jsr  lkf_break_key		; CTRL+c is a normal key
 
 		lda  args
 		cmp  #3

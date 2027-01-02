@@ -4,6 +4,8 @@ Commander X16
 - wc counts only up to 65535 characters, words or lines
 - "buf" keeps everything in memory, about 24k. With more data it ends with an
   error
+- sort: lines may have up to 1023 characters. grep and head cut lines after
+  2047 characters into pieces
 - CPU times in "ps" are wrong, if the serial bus is used
 - "uptime" starts again from 0 after 72.8 hours
 - vi: the position of the cursor after "u" may differ from the original vi

@@ -1,0 +1,31 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN"
+    "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta name="generator" content="HTML Tidy, see www.w3.org" />
+<title>sort</title>
+</head>
+<body>
+usage: sort [-fnru] [-k field] [file ...]
+
+<p>Sorts the lines of all files or of standard input.</p>
+
+<pre>
+-n        compare numbers (like -5 or 3.14) at the begin of the lines
+-r        reverse order
+-f        ignore case
+-u        print only the first one of equal lines
+-k field  compare from this field on. Fields are separated by spaces or tabs,
+          the first one has got number 1
+</pre>
+
+<pre>
+sort names &gt; names2
+ls -l ! sort -n -k 2        files by size
+</pre>
+
+<p>A line can have up to 1023 characters. The text is kept in RAM banks, so with
+512K of RAM about 400K can be sorted. Don't write the result into the same file:
+"sort x &gt; x" deletes it.</p>
+
+</body></html>

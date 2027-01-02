@@ -372,6 +372,7 @@ path_done:
 		pha
 		ldx  #lsem_path
 		jsr  unlock
+		jsr  busy_off
 		pla
 		tay
 		pla
@@ -396,7 +397,7 @@ fopendir:
 		tya
 		asl  a
 		tay
-		sei
+		jsr  busy_on
 		jsr  call_fopendir
 		jmp  path_done
 
@@ -424,7 +425,7 @@ fopen:
 		tya
 		asl  a
 		tay
-		sei
+		jsr  busy_on
 		jsr  call_fopen
 		jmp  path_done
 
@@ -461,6 +462,7 @@ _clend:
 		sta  lk_tstatus,y
 		cli
 #endif
+		jsr  busy_off
 		clc
 		rts
 
@@ -475,6 +477,7 @@ _clend:
 fclose:
 		jsr  resolve_fileno
 		bcs  -
+		jsr  busy_on
 		sei				; another atomic section (Grrr..)
 		lda  mtab_fclose,y
 		sta  _cljmp+1
@@ -823,7 +826,7 @@ fcmd:
 		tya
 		asl  a
 		tay
-		sei
+		jsr  busy_on
 		jsr  call_fcmd
 		jmp  path_done
 

@@ -30,6 +30,7 @@ fs_pipe_fopen:
 		cmp  #fmode_rw
 		bne  -
 popen:
+		jsr  busy_on
 		sei
 #ifndef ALWAYS_SZU
 		ldx  lk_ipid
@@ -117,6 +118,7 @@ popen:
 		ldx  syszp+4
 		ldy  syszp+3
 #endif
+		jsr  busy_off
 		clc
 		rts
 

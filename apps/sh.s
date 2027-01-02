@@ -1,6 +1,5 @@
 
 		;; LNG Shell - first version
-		;; (signal stuff is missing)
 
 		;; derived from lunix shell, which is derived from
 		;; sh0 (minimal lunix shell)
@@ -158,7 +157,9 @@ finished:
 
 		;; re-entered after completed commandlines
 
-start:	lda  #0					; reset status
+start:	lda  #0					; no job in the foreground
+		jsr  lkf_set_job
+		lda  #0					; reset status
 		sta  stat
 		sta  stat2
 		sta  bgrflag
@@ -171,6 +172,10 @@ start:	lda  #0					; reset status
 
 		jsr  scan_childs
 
+		ldx  fd_stdin			; (stdin)
+		bne  +
+		jsr  lkf_break_key		; CTRL+c is a normal key for the shell
+	+
 		jsr  print_prompt
 
 		ldy  #tsp_termwx		; visible part of the commandline
@@ -632,6 +637,12 @@ cmd_done:
 	    lda  #stdin
 		;;lda fd_stdin
 	+	sta  tmpinfd			; remember channel
+
+		lda  #1					; CTRL+c can stop this job,
+		bit  bgrflag
+		bpl  +
+		lda  #0					;  but not if it's in the background
+	+	jsr  lkf_set_job
 
 next_com:
 		lda  #$ff
@@ -1249,7 +1260,21 @@ scan_childs:
 		dec  childcnt
 		cmp  #0
 		beq  +
+		cmp  #lerr_brokenpipe	; (example: cat file ! head)
+		beq  +
+		cmp  #lerr_break
+		bne  sc_message
+		jsr  is_last
+		bne  +
+		jsr  echo_on
+		ldx  #stdout
+		bit  break_txt
+		jsr  lkf_strout
+		nop
+		jsr  echo_restore
+		jmp  +
 
+sc_message:
 		pha
 		lda  wait_struct+5		; PID lo
 		sta  hlp
@@ -1267,11 +1292,7 @@ scan_childs:
 		jsr  putc
 		jsr  echo_restore
 
-	+	lda  wait_struct+5
-		cmp  lastPID
-		bne  +
-		lda  wait_struct+6
-		cmp  lastPID+1
+	+	jsr  is_last
 		bne  +
 		lda  #0					; last process has finished
 		sta  lastPID
@@ -1280,6 +1301,14 @@ scan_childs:
 
 scan_done:
 		rts
+
+is_last:
+		lda  wait_struct+5
+		cmp  lastPID
+		bne  +
+		lda  wait_struct+6
+		cmp  lastPID+1
+	+	rts
 
 ;
 ; history stuff
@@ -1981,6 +2010,9 @@ txt_welcome:
 usage:
 		.text "Usage: sh [-sr] [file]"
 		.byte $0a,$00
+
+break_txt:
+		.text "^C",$0a,0
 
 child_message_txt:
 		.text " terminated with error $"

@@ -1,6 +1,19 @@
 Commander X16 (this repository)
 ===============================
 
+Stage 10 (Jan 2 2027)
+---------------------
+added: CTRL+c stops the running command: all programs of a pipe or a script, but
+       not those in the background. Kernel functions set_job and break_key
+added: grep, head, tail, sort
+changed: telnet: CTRL+c is sent to the other side, CTRL+x ends telnet
+changed: no error messages, if the reader of a pipe ends first (cat file ! head)
+fixed: killing a sleeping task could hang the whole system (all machines)
+fixed: killing a task while it opened or closed a file could leave the file open
+       or the drive locked for ever
+fixed: wrong data was written to files, if a program used fwrite for small and
+       large blocks (since stage 9)
+
 Stage 9 (Jan 2 2027)
 --------------------
 added: kernel functions fread and fwrite, they transfer whole blocks

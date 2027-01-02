@@ -1,0 +1,41 @@
+<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN"
+    "http://www.w3.org/TR/xhtml1/DTD/xhtml1-transitional.dtd">
+<html xmlns="http://www.w3.org/1999/xhtml">
+<head>
+<meta name="generator" content="HTML Tidy, see www.w3.org" />
+<title>grep</title>
+</head>
+<body>
+usage: grep [-cilnv] pattern [file ...]
+
+<p>Prints all lines that match the pattern. Without a file it reads from standard
+input.</p>
+
+<pre>
+-i  ignore case
+-v  lines that don't match
+-n  print line numbers
+-c  only print the number of lines
+-l  only print the names of the files
+</pre>
+
+<p>Special characters in the pattern:</p>
+
+<pre>
+.       any character
+[abc]   one of these characters, [a-z] range, [^abc] any other one
+*       the previous character, "." or [...] any number of times (or never)
+^       begin of the line (only at the begin of the pattern)
+$       end of the line (only at the end of the pattern)
+\       the next character is a normal one
+</pre>
+
+<p>Put the pattern into quotes, if it contains spaces or characters that are
+special for the shell (* ? ! &lt; &gt; &amp;).</p>
+
+<pre>
+grep -i "hello world" notes
+ls ! grep "^a.*\.txt$"
+</pre>
+
+</body></html>

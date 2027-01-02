@@ -76,3 +76,5 @@ kfunc_tab:
 	.word bank_copy
 	.word fread
 	.word fwrite
+	.word set_job
+	.word break_key

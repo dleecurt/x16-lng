@@ -43,6 +43,7 @@ catcherr:
 		ldx  tmpzp+3
 		ldy  tmpzp+4
 		cli
+		jsr  busy_off
 		sec
 		rts
 
@@ -54,6 +55,10 @@ catcherr:
 		;; calls: suicide
 		;; calls: print_error
 suicerrout:
+		cmp  #lerr_break		; (these are no errors, so no message:
+		beq  suicide			;  CTRL+c, or nobody reads the output any more)
+		cmp  #lerr_brokenpipe
+		beq  suicide
 		jsr  print_error
 
 		;; function: suicide
@@ -145,6 +150,7 @@ suicide:
 		cpx  #$a0
 		bne  -
 		jsr  bank_exit			; and all RAM banks
+		jsr  job_exit
 
 		;; look for children, that try to serve their exitcode to this
 		;; task
@@ -263,7 +269,7 @@ print_error:
 	+	pla
 		pha
 #ifdef VERBOSE_ERROR
-		cmp  #$e6				; <======= adapt to number of errors!
+		cmp  #$e5				; <======= adapt to number of errors!
 		bcs  textual_errormessage
 #endif
 		jsr  hexout

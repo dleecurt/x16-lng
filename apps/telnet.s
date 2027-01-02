@@ -174,6 +174,7 @@ print_ip:
 initialize:
 		lda  #4
 		jsr  lkf_set_zpsize
+		jsr  lkf_break_key		; CTRL+c is for the other side
 
 		jsr  read_IPnPort
 
@@ -273,7 +274,9 @@ main_loop:
 		cmp  #lerr_tryagain
 		bne  loc_closed
 		beq  ++
-	+	ldx  tcp_fd_write
+	+	cmp  #$18				; CTRL+x
+		beq  loc_closed
+		ldx  tcp_fd_write
 		sec						; blocking
 		jsr  fputc
 		bcs  rem_closed

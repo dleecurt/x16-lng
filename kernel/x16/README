@@ -50,6 +50,26 @@ got its own one. "." and ".." can be used everywhere.
 The DOS always stays in the root directory, see dos_root in fs_iec.s.
 AUTOBOOT.X16, .lunixrc and the applications belong there.
 
+CTRL+C
+------
+
+A job is everything that has been started by one command line of an interactive
+shell. Tasks inherit the job from their parent, and the shell tells the kernel
+which job is in the foreground of its console (kernel/job.s):
+
+  lkf_set_job    < A=1: following children are a new foreground job
+                 < A=0: no job, used at the prompt and for "command &"
+  lkf_break_key  the calling program reads CTRL+c itself (vi, telnet, a shell that
+                 has been started by another one)
+
+If CTRL+c is pressed on a console with a foreground job, then the interrupt
+handler wakes up the shell, which is in lkf_wait and terminates all tasks of the
+job. Their exit code is lerr_break. Without a job it's a normal key, code 3.
+
+A task that is opening or closing a file or uses the drive can't be killed at
+once, the file or drive would be lost. It terminates itself at the end of this
+operation (busy_on, busy_off and kill_check in kernel/signal.s).
+
 Reading and writing blocks
 --------------------------
 

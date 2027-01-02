@@ -45,6 +45,13 @@ Compiling the applications using ca65:
 Notes for the Commander X16:
 ======================================
 
+ - CTRL+c terminates all programs in the foreground of a console. A program that
+   wants to read it as a normal key (code 3) calls lkf_break_key once at the
+   begin. It must have another way to quit then.
+
+ - lines.inc contains functions for text tools: options, files or stdin, reading
+   and writing lines. See head.s for a simple example.
+
  - Programs are built by "make package" in the top directory. To add one, put
    its name into the list APPS in the Makefile there and in apps/Makefile. A
    help page (help/name.html) is found automatically.

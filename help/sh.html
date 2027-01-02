@@ -47,6 +47,11 @@ TAB                    complete the name of a file or directory (also behind
                        TAB again shows a list
 </pre>
 
+<p>CTRL+c also stops the running command. That includes all programs of a pipe or
+a script with everything it has started, but not commands in the background
+(use kill). Files that were just being written are incomplete then. Some programs
+use CTRL+c for other purposes, like vi and telnet.</p>
+
 <p>The emulator uses some CTRL keys itself (CTRL+a, CTRL+d...), start it with
 -noemucmdkeys if you need them.</p>
 

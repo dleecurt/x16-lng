@@ -601,7 +601,7 @@ _fwr_loop:
 		lda  blk_count
 		cmp  #SMB_SIZE-iecsmb_rbuf
 		bcc  _fwr_small
-	+	jsr  write_behind		; (bytes that are in the buffer)
+	+	jsr  blk_flush		; (bytes that are in the buffer)
 		ldy  #iecsmb_status
 		lda  (syszp),y
 		bne  blk_ioerr
@@ -629,8 +629,24 @@ _fwr_small:						; collect bytes in the buffer
 		sta  (syszp),y
 		cmp  #SMB_SIZE
 		bne  _fwr_loop
-		jsr  write_behind
+		jsr  blk_flush
 		jmp  _fwr_loop
+
+		;; write_behind without changing the parameters of the block
+blk_flush:
+		ldx  #4
+	-	lda  blk_addr,x
+		pha
+		dex
+		bpl  -
+		jsr  write_behind
+		ldx  #0
+	-	pla
+		sta  blk_addr,x
+		inx
+		cpx  #5
+		bne  -
+		rts
 
 		;; read until blk_count is 0 or iecsmb_status isn't
 blk_read:
@@ -877,7 +893,8 @@ enter_atomic:
 		;; release local semaphore
 leave_atomic:
 		ldx  #lsem_iec
-		jmp  unlock
+		jsr  unlock
+		jmp  kill_check
 
 
 	-	lda  #lerr_deverror
@@ -1007,6 +1024,9 @@ dos_retry:
 		jsr  leave_atomic
 		dec  syszp+4
 		beq  dos_busy
+		ldx  lk_ipid
+		lda  kill_pend,x		; (CTRL+c)
+		bne  dos_busy
 		ldx  #16				; (1/4 second)
 		ldy  #0
 		jsr  sleep

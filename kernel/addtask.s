@@ -290,6 +290,8 @@ nostruc:
 		ldy  syszp+6
 		lda  syszp+7
 		jsr  win_new
+		ldx  tmpzp+2
+		jsr  job_inherit
 
 		ldx  tmpzp+2
 		lda  tmpzp+1
@@ -341,4 +343,8 @@ task_init:
 		and  #$ff-(tstatus_szu|tstatus_nosig)
 		sta  lk_tstatus,x
 
+		lda  kill_pend,x		; has been killed already
+		beq  +
+		jmp  suicerrout
+	+
 		rti				; jump to task's code (normally reloc_and_exec)

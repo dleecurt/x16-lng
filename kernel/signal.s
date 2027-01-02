@@ -19,6 +19,12 @@
 .global sendsignal
 .global _raw_sendsignal
 .global signal
+.global _kill_code
+.global kill_pend
+.global busy_on
+.global busy_off
+.global kill_check
+.global task_busy
 		
 	-	lda  #lerr_killed
 		jmp  suicide
@@ -28,9 +34,20 @@ _kill:	cpx  #32				; kill process X=ipid (exitcode $7f)
 		cpx  lk_ipid
 		beq  -					; kill myself is called suicide! 
 
+		lda  #lerr_killed		; exitcode for 'killed in action'
+
+		;; (A=exitcode)
+		;; If the task is just opening or closing a file or uses the disc drive,
+		;; then it does this itself at the end of the operation (see kill_check)
+_kill_code:
+		sei
+		sta  kill_pend,x
+		sta  kill_code
 		lda  lk_tstatus,x
-		and  #tstatus_nosig
-		bne  +					; kill already in progress ! (just skip it)
+		and  #tstatus_nosig		; kill already in progress or new task
+		bne  kill_done			; (see task_init)
+		jsr  is_busy
+		bne  kill_done
 		lda  lk_tstatus,x
 		ora  #tstatus_nosig
 		sta  lk_tstatus,x		; lock signals for this process
@@ -53,7 +70,7 @@ _kill:	cpx  #32				; kill process X=ipid (exitcode $7f)
 		lda  task_bank,x		; RAM bank of the task
 		sta  (tmpzp),y
 		iny
-		lda  #lerr_killed		; exitcode for 'killed in action'
+		lda  kill_code
 		sta  (tmpzp),y          ; (Y=exitcode)
 		iny
 		sta  (tmpzp),y          ; (X=exitcode)
@@ -68,6 +85,7 @@ _kill:	cpx  #32				; kill process X=ipid (exitcode $7f)
 		lda  #>suicerrout
 		iny
 		sta  (tmpzp),y
+kill_done:
 		cli
 
 		lda  #0					; return A=0 (signal sent)
@@ -218,6 +236,78 @@ self_sig:
 		;; < X=signal number 0..7, A/Y=address of handler
 		;; < (Y=0 de-installs handler)
 		;; > c=error
+
+kill_code:	.byte 0
+kill_pend:	.buf 32				; exitcode, if the task must terminate
+task_busy:	.buf 32				; <>0: don't kill this task now
+
+		;; < X=IPID, > Z=0: don't kill it now. Changes: A,Y,tmpzp(0,1)
+is_busy:
+		lda  lk_ttsp,x
+		sta  tmpzp+1
+		lda  #0
+		sta  tmpzp
+		ldy  #tsp_semmap
+		lda  (tmpzp),y
+		and  #32					; (bit lsem_iec)
+		ora  task_busy,x
+		rts
+
+		;; start of an operation that must be completed (A, X, Y don't change)
+busy_on:
+		pha
+		txa
+		pha
+		ldx  lk_ipid
+		lda  #1
+		sta  task_busy,x
+		pla
+		tax
+		pla
+		sei
+		rts
+
+		;; end of it (nothing changes)
+busy_off:
+		php
+		pha
+		txa
+		pha
+		ldx  lk_ipid
+		bmi  kc_ret				; (no task)
+		lda  #0
+		sta  task_busy,x
+		beq  +
+
+		;; terminate the current task, if somebody has tried to kill it
+kill_check:
+		php
+		pha
+		txa
+		pha
+		ldx  lk_ipid
+		bmi  kc_ret
+	+	lda  kill_pend,x
+		beq  kc_ret
+		lda  lk_tstatus,x
+		and  #tstatus_nosig		; (suicide is using the function)
+		bne  kc_ret
+		tya
+		pha
+		sei
+		jsr  is_busy
+		cmp  #0
+		bne  +
+		cli
+		lda  kill_pend,x
+		jmp  suicerrout
+	+	pla
+		tay
+kc_ret:	pla
+		tax
+		pla
+		plp
+		rts
 
 signal:	cpx  #8
 		bcs  -					; only signals 0-7 are valid

@@ -1,9 +1,7 @@
 Commander X16
 =============
 
-- CTRL+C should stop a running program
 - RAM disc (/ram)
-- text tools: grep, head, tail, sort
 - faster pipes (they still pass single bytes)
 - driver for a serial interface, then getty, microterm, slip and ppp (see
   X16_SKIP in apps/Makefile)

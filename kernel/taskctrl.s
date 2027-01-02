@@ -126,6 +126,7 @@ wait_blocking:
 		tya
 		pha
 		sei
+		jsr  job_check			; CTRL+c ?
 		jsr  wait+2				; check and block must be atomic !
 		bcc  +
 		lda  #waitc_wait

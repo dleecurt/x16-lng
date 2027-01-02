@@ -3,6 +3,6 @@
 
 ;// declarations for kernel-code
 
-lkfunc_max equ 75 < 1			; size of function-table
+lkfunc_max equ 77 < 1			; size of function-table
 
 #endif

@@ -19,24 +19,22 @@
 		sta  lk_sleepcnt+1
 		rts						; and return to IRQ-routine
 
+sleep_time:	.buf 2			; time between setting lk_sleepcnt and _wakeup
+
 _wakeup:
 		ldx  lk_sleepipid		; someone sleeping ?
 		bmi  -					; (no)
 
-		lda  lk_tslice,x
+		;; (the sleeping task might have been killed, so don't use any data
+		;;  of it)
+		lda  sleep_time
 		sta  tspent				; time spent (lo)
+		lda  sleep_time+1
+		sta  tspent+1			; time spent (hi)
 
-		;; unsleep process
-		jsr  p_insert
-		
-		;; search next process to wakeup
+		;; wake up all processes with no time left and search the next one
 		lda  #0
 		sta  ntsp
-		lda  lk_ttsp,x
-		sta  ntsp+1
-		ldy  #tsp_wait1
-		lda  (ntsp),y
-		sta  tspent+1			; time spent (hi)
 		lda  #$ff
 		sta  min
 		sta  min+1				; reset minimum
@@ -85,9 +83,11 @@ _nxt:	dex
 		lda  best				; is #$ff if none found
 		sta  lk_sleepipid
 		lda  min
+		sta  sleep_time
 		eor  #$ff
 		sta  lk_sleepcnt
 		lda  min+1
+		sta  sleep_time+1
 		eor  #$ff
 		sta  lk_sleepcnt+1
 		rts
@@ -106,15 +106,12 @@ sleep:							; (must be reentrant code!)
 
 		clc						; how long has the current
 		lda  lk_sleepcnt		; sleeper slept already
-		adc  lk_tslice,x
+		adc  sleep_time
 		sta  tmpzp+2
 		lda  #0
 		sta  tmpzp+4
-		lda  lk_ttsp,x
-		sta  tmpzp+5
-		ldy  #tsp_wait1
 		lda  lk_sleepcnt+1
-		adc  (tmpzp+4),y
+		adc  sleep_time+1
 		sta  tmpzp+3
 
 		clc						; who will wakeup first ?
@@ -161,10 +158,12 @@ sleep:							; (must be reentrant code!)
 _alone:	ldx  lk_ipid
 		stx  lk_sleepipid
 		lda  tmpzp
+		sta  sleep_time
 		sta  lk_tslice,x
 		eor  #$ff
 		sta  lk_sleepcnt
 		lda  tmpzp+1
+		sta  sleep_time+1
 		tax
 		eor  #$ff
 		sta  lk_sleepcnt+1

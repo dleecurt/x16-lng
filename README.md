@@ -16,7 +16,7 @@ What it offers:
   redirection and scripts
 - `vi`, a full screen editor for files of up to about 55 KB
 - a RAM bank of its own (8 KB) for every process
-- about 50 commands, and a help page for nearly all of them
+- about 55 commands, and a help page for nearly all of them
 
 LNG is loaded as a normal program and uses the KERNAL of the X16 for the
 keyboard and the disc. The ROM isn't changed.
@@ -41,6 +41,7 @@ help sh          help page of the shell
 ls -l            list files
 vi notes         write something (i to type, ESC, then :wq to save)
 cat notes ! wc   count lines, words and characters
+ls ! grep my     only the names that contain "my"
 ps               running processes
 ```
 
@@ -73,6 +74,7 @@ files there**. Copy it to another folder and start the emulator with that one.
 | cursor left/right, Home, End, Del | edit the command line |
 | cursor up/down | older commands |
 | TAB | complete the name of a file or directory |
+| CTRL+C | stop the running command, or cancel the line |
 
 Only the first console starts with a shell. On the others there's the prompt
 `.` of a tiny loader. Type `lsh` there to load a shell.
@@ -90,6 +92,10 @@ command >> file      append it
 command < file       read the input from a file
 cat games/*.txt      wildcards * and ?
 ```
+
+CTRL+C stops everything that belongs to the command line: all programs of a pipe
+or a whole script. Programs in the background and on other consoles go on. In
+`vi` and `telnet` it's a normal key.
 
 A script is a text file that starts with `#! sh -s`. `.lunixrc` is executed at
 startup. `help sh` has the details.
@@ -112,7 +118,7 @@ every console has got its own one. `.` and `..` work everywhere.
 |---|---|
 | Files | `ls` `cat` `more` `cp` `mv` `rm` `touch` `vi` `hextype` |
 | Directories | `cd` `pwd` `mkdir` `rmdir` |
-| Text and pipes | `echo` `wc` `tee` `buf` `expand` `uuencode` `uudecode` |
+| Text and pipes | `echo` `grep` `head` `tail` `sort` `wc` `tee` `buf` `expand` `uuencode` `uudecode` |
 | Processes | `ps` `kill` `sleep` `sh` `true` `false` |
 | System | `meminfo` `strminfo` `lsmod` `env` `uname` `uptime` `date` `time` |
 | Console | `clear` `color` `beep` `help` |
@@ -137,12 +143,13 @@ connd 200 ls &
 telnet 1.2.3.4 200
 ```
 
+CTRL+X ends `telnet`.
+
 ## Limits
 
 - The DOS of the SD card can handle only four open files at once, for all
   processes together. LNG waits up to 5 seconds for a free one and then reports
   "too many files".
-- CTRL+C doesn't stop a running program. Use `kill` from another console.
 - There's no memory protection. A program with a bug can crash the system.
 - RS232 (`getty`, `microterm`, `slip`, `ppp`) and joysticks aren't supported yet.
 

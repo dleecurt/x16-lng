@@ -29,6 +29,7 @@
 #define lerr_killed        $e8
 #define lerr_nosuchdir     $e7
 #define lerr_segfault      $e6
+#define lerr_break         $e5  ;// stopped with CTRL+c
 
 #endif
 
